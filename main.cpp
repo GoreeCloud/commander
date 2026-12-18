@@ -1,20 +1,30 @@
 #include <QGuiApplication>
+#include <QByteArray>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#ifdef COMMANDER_TEST_BUILD
 #include <QTimer>
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QDebug>
 #include <QTest>
+#endif
 #include "inventory.h"
 #include "accesspreview.h"
 int main(int argc,char **argv){
+#ifndef COMMANDER_TEST_BUILD
+ for(int i=1;i<argc;++i){
+  const QByteArray arg(argv[i]);
+  if(arg=="--self-test"||arg=="--access-preview-test"||arg=="--proposal-preview-test")return 64;
+ }
+#endif
  QGuiApplication app(argc,argv);app.setApplicationName("GoreeCloud Commander");app.setOrganizationName("GoreeCloud");
  Inventory inventory;AccessPreview accessPreview;QQmlApplicationEngine engine;
  engine.rootContext()->setContextProperty("accessPreview",&accessPreview);
  engine.rootContext()->setContextProperty("inventory",&inventory);
  engine.loadFromModule("GoreeCloud.Commander","Main");
  if(engine.rootObjects().isEmpty())return 2;
+#ifdef COMMANDER_TEST_BUILD
  if(app.arguments().contains("--proposal-preview-test")){
   auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
   if(!window)return 20;
@@ -100,5 +110,6 @@ int main(int argc,char **argv){
    });
   });
  }
+#endif
  return app.exec();
 }

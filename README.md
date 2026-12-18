@@ -5,3 +5,5 @@ Local-only Qt Quick inventory preview, no device control, networking, remote age
 AI Access Center: synthetic local consent rehearsal only, no MCP endpoint, network transport, credentials, real permission changes, or execution adapter.
 
 The fictional display-density example demonstrates before/after review, local acknowledgment and reset/withdrawal behavior. It does not apply settings, create approval grants, or handle actual proposals.
+
+Build modes: use CMake -DBUILD_TESTING=ON for the complete CTest suite and -DBUILD_TESTING=OFF for the normal application configuration without QtTest or compiled self-test paths. Test-only flags are rejected with exit code 64 by the normal binary. This is not a signed or distributable release.
