@@ -7,12 +7,35 @@
 #include <QDebug>
 #include <QTest>
 #include "inventory.h"
+#include "accesspreview.h"
 int main(int argc,char **argv){
  QGuiApplication app(argc,argv);app.setApplicationName("GoreeCloud Commander");app.setOrganizationName("GoreeCloud");
- Inventory inventory;QQmlApplicationEngine engine;
+ Inventory inventory;AccessPreview accessPreview;QQmlApplicationEngine engine;
+ engine.rootContext()->setContextProperty("accessPreview",&accessPreview);
  engine.rootContext()->setContextProperty("inventory",&inventory);
  engine.loadFromModule("GoreeCloud.Commander","Main");
  if(engine.rootObjects().isEmpty())return 2;
+ if(app.arguments().contains("--access-preview-test")){
+  auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+  if(!window)return 10;
+  auto *button=window->findChild<QQuickItem*>("aiAccessButton");
+  if(!button)return 11;
+  window->resize(320,640);
+  button->forceActiveFocus();
+  QTest::keyClick(window,Qt::Key_Space);
+  QTimer::singleShot(150,&app,[&,window](){
+   auto *dialog=window->findChild<QObject*>("aiAccessCenter");
+   auto *outcome=window->findChild<QObject*>("previewOutcome");
+   auto *withdraw=window->findChild<QQuickItem*>("withdrawPreview");
+   if(!dialog||!outcome||!withdraw||!dialog->property("visible").toBool()||!outcome->property("text").toString().contains("synthetic records only")){app.exit(12);return;}
+   withdraw->forceActiveFocus();
+   QTest::keyClick(window,Qt::Key_Space);
+   QTimer::singleShot(100,&app,[&,outcome](){
+    bool ok=outcome->property("text").toString().contains("withdrawn");
+    qInfo()<<"offline consent rehearsal keyboard check"<<ok;app.exit(ok?0:13);
+   });
+  });
+ }
  if(app.arguments().contains("--self-test")){
   auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
   if(!window)return 4;

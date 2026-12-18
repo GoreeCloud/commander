@@ -10,6 +10,7 @@ ApplicationWindow {
  title: "GoreeCloud Commander"
  property bool compact: width < 680
  color: palette.window
+ AccessCenter { id: accessCenter }
  FileDialog {
   id: picker
   title: "Import local inventory JSON"
@@ -24,6 +25,7 @@ ApplicationWindow {
   Label { text: "GOREECLOUD / DEVELOPMENT PREVIEW"; font.bold: true; font.pixelSize: 12; color: palette.windowText }
   Label { text: "Commander"; font.pixelSize: window.compact ? 30 : 40; font.bold: true }
   Label { text: "Offline device inventory. No live connections."; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+  Button { objectName: "aiAccessButton"; text: "AI Access Center (rehearsal)"; Accessible.name: text; Layout.fillWidth: true; onClicked: accessCenter.open() }
   GridLayout {
    columns: window.compact ? 1 : 3; Layout.fillWidth: true
    Button { objectName: "demoButton"; text: "Load examples"; Accessible.name: text; Layout.fillWidth: true; onClicked: inventory.loadDemo() }
