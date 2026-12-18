@@ -35,6 +35,15 @@ QString Inventory::effectiveStatus(const QVariantMap &r,const QDateTime &now){
  if(!date.isValid()||date>now)return "unknown";
  return date.msecsTo(now)>=86400000?"stale":r.value("health").toString();
 }
+QVariantMap Inventory::counts() const{
+ QVariantMap result{{"healthy",0},{"degraded",0},{"offline",0},{"unknown",0},{"stale",0}};
+ const auto now=QDateTime::currentDateTimeUtc();
+ for(const auto &v:records){
+  const auto key=effectiveStatus(v.toMap(),now);
+  if(result.contains(key))result[key]=result.value(key).toInt()+1;
+ }
+ return result;
+}
 QVariantList Inventory::rows() const{
  QVariantList result;const auto now=QDateTime::currentDateTimeUtc();
  for(const auto &v:records){auto r=v.toMap();const auto effective=effectiveStatus(r,now);

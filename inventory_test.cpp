@@ -24,9 +24,14 @@ int main(int argc,char**argv){
  check(!i.importBytes("["+valid.mid(1,valid.size()-2)+","+valid.mid(1,valid.size()-2)+"]",now),"duplicate");
  check(Inventory::effectiveStatus({{"observedAt","2026-12-17T00:00:00.000Z"},{"health","healthy"}},now)=="stale","stale boundary");
  i.loadDemo();check(i.total()==3,"demo");
+ check(i.counts().value("healthy").toInt()==1&&i.counts().value("degraded").toInt()==1&&i.counts().value("stale").toInt()==1&&i.counts().value("offline").toInt()==0,"freshness summary");
  i.setFilter("android","all");check(i.rows().size()==1,"search");
+ check(i.counts().value("healthy").toInt()==1&&i.counts().value("stale").toInt()==1,"summary independent of search");
+
  i.setFilter("","stale");check(i.rows().size()==1,"status filter");
+ check(i.rows().first().toMap().value("health").toString()=="offline"&&i.rows().first().toMap().value("status").toString()=="stale","stale observation preserves reported health");
  i.clear();check(i.total()==0&&i.rows().isEmpty(),"clear");
+ check(i.counts().value("stale").toInt()==0&&i.counts().value("healthy").toInt()==0,"summary resets on clear");
  QTemporaryDir fixture;
  check(fixture.isValid(),"temporary test directory");
  if(!fixture.isValid())return 2;

@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QString>
 #include <QUrl>
 #include <QDateTime>
@@ -8,11 +9,13 @@ class Inventory final : public QObject {
  Q_OBJECT
  Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
  Q_PROPERTY(int total READ total NOTIFY changed)
+ Q_PROPERTY(QVariantMap counts READ counts NOTIFY changed)
  Q_PROPERTY(QString source READ source NOTIFY changed)
  Q_PROPERTY(QString notice READ notice NOTIFY changed)
 public:
  using QObject::QObject;
  QVariantList rows() const;
+ QVariantMap counts() const;
  int total() const {return records.size();}
  QString source() const {return sourceText;}
  QString notice() const {return noticeText;}

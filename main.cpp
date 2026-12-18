@@ -17,19 +17,21 @@ int main(int argc,char **argv){
   auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
   if(!window)return 4;
   auto *list=window->findChild<QQuickItem*>("inventoryList");
-  if(!list)return 5;
+  auto *summary=window->findChild<QQuickItem*>("observationSummary");
+  if(!list||!summary)return 5;
   window->resize(320,640);
   auto *demo=window->findChild<QQuickItem*>("demoButton");
   auto *clear=window->findChild<QQuickItem*>("clearButton");
   if(!demo||!clear)return 8;
   demo->forceActiveFocus();
   QTest::keyClick(window,Qt::Key_Space);
-  QTimer::singleShot(250,&app,[&,window,list,clear,demo](){
+  QTimer::singleShot(250,&app,[&,window,list,clear,demo,summary](){
    const bool modelOk=demo->hasActiveFocus()&&inventory.total()==3&&list->property("count").toInt()==3&&list->width()>0&&list->width()<=window->width()&&list->height()>0;
    auto *row=list->property("currentItem").value<QQuickItem*>();
    const bool rowOk=row&&row->width()>0&&row->height()>20;
-   qInfo()<<"compact model/list/row"<<modelOk<<rowOk;
-   if(!modelOk||!rowOk){app.exit(6);return;}
+   const bool summaryOk=summary->property("text").toString().contains("Stale 1")&&summary->width()<=window->width();
+   qInfo()<<"compact model/list/row/summary"<<modelOk<<rowOk<<summaryOk;
+   if(!modelOk||!rowOk||!summaryOk){app.exit(6);return;}
    window->resize(1024,720);
    inventory.setFilter("Android","all");
    QTimer::singleShot(200,&app,[&,window,list,clear](){

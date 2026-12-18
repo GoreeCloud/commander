@@ -37,6 +37,14 @@ ApplicationWindow {
    TextField { id: search; placeholderText: "Search name or platform"; Accessible.name: "Search devices"; Layout.fillWidth: true; maximumLength: 80; onTextChanged: inventory.setFilter(text,filter.currentText) }
    ComboBox { id: filter; model: ["all","healthy","degraded","offline","unknown","stale"]; Accessible.name: "Filter status"; Layout.fillWidth: true; onCurrentTextChanged: inventory.setFilter(search.text,currentText) }
   }
+  Label {
+   objectName: "observationSummary"
+   text: "All observations: Healthy " + inventory.counts.healthy + " · Degraded " + inventory.counts.degraded + " · Offline " + inventory.counts.offline + " · Unknown " + inventory.counts.unknown + " · Stale " + inventory.counts.stale
+   textFormat: Text.PlainText
+   wrapMode: Text.WordWrap
+   Layout.fillWidth: true
+   Accessible.name: text
+  }
   Label { text: inventory.rows.length + " shown"; font.bold: true }
   ListView {
    id: list; objectName: "inventoryList"; Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
@@ -49,7 +57,8 @@ ApplicationWindow {
     contentItem: ColumnLayout {
      spacing: 4
      Label { text: modelData.name; textFormat: Text.PlainText; font.bold: true; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
-     Label { text: modelData.platform + " · " + modelData.status; textFormat: Text.PlainText; Layout.fillWidth: true }
+     Label { text: modelData.platform + " · Reported: " + modelData.health; textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+     Label { objectName: "observationStatus"; text: "Assessment: " + modelData.status; textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
      Label { text: "Observed (UTC): " + modelData.observedAt; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
     }
    }
