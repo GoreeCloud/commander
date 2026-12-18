@@ -7,3 +7,13 @@ AI Access Center: synthetic local consent rehearsal only, no MCP endpoint, netwo
 The fictional display-density example demonstrates before/after review, local acknowledgment and reset/withdrawal behavior. It does not apply settings, create approval grants, or handle actual proposals.
 
 Build modes: use CMake -DBUILD_TESTING=ON for the complete CTest suite and -DBUILD_TESTING=OFF for the normal application configuration without QtTest or compiled self-test paths. Test-only flags are rejected with exit code 64 by the normal binary. This is not a signed or distributable release.
+
+## Development installation staging
+
+For a normal build, use `cmake --install <normal-build> --prefix <new-private-staging-directory>`.
+The staged tree contains the application and this README only, not a bundled Qt SDK,
+desktop registration, signed package, or release. The exact qualified Qt 6.12.0
+developer runtime must be available separately. Do not install to system paths
+or redistribute this stage until runtime dependencies, artwork, licensing, signing,
+install/upgrade/recovery, and platform acceptance are qualified.
+Testing builds deliberately have no installation rules.

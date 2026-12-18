@@ -27,3 +27,12 @@ set_tests_properties(access-preview-ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=o
 add_test(NAME proposal-preview-ui COMMAND commander --proposal-preview-test)
 set_tests_properties(proposal-preview-ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 15)
 endif()
+
+# Normal-build staging only. Qt runtime distribution remains unqualified.
+if(NOT BUILD_TESTING)
+    # Do not embed a host or relative library search path in the staged executable.
+    set(CMAKE_SKIP_INSTALL_RPATH TRUE)
+    include(GNUInstallDirs)
+    install(TARGETS commander RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+endif()
