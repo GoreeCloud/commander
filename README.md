@@ -1,0 +1,3 @@
+# GoreeCloud Commander — native development foundation
+
+Local-only Qt Quick inventory preview, no device control, networking, remote agent, persistent storage or integration claim. Qt 6.12.0 exact SDK, CMake, C++20. Build in a disposable directory with CMAKE_PREFIX_PATH pointing to the inspected Qt SDK. Run ctest --output-on-failure. Native smoke test uses offscreen software rendering; graphical/assistive technology qualification remains open. No third-party source or assets copied. Qt dependency/license redistribution qualification is pending; this is a private engineering candidate, not a release. The browser prototype remains an independent regression reference.
