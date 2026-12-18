@@ -15,6 +15,38 @@ int main(int argc,char **argv){
  engine.rootContext()->setContextProperty("inventory",&inventory);
  engine.loadFromModule("GoreeCloud.Commander","Main");
  if(engine.rootObjects().isEmpty())return 2;
+ if(app.arguments().contains("--proposal-preview-test")){
+  auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+  if(!window)return 20;
+  auto *button=window->findChild<QQuickItem*>("aiAccessButton");
+  if(!button)return 21;
+  window->resize(320,640);
+  button->forceActiveFocus();
+  QTest::keyClick(window,Qt::Key_Space);
+  QTimer::singleShot(150,&app,[&,window](){
+   auto *dialog=window->findChild<QObject*>("aiAccessCenter");
+   auto *scenario=window->findChild<QObject*>("previewScenario");
+   auto *panel=window->findChild<QQuickItem*>("sampleProposalPanel");
+   auto *ack=window->findChild<QQuickItem*>("acknowledgeSample");
+   auto *state=window->findChild<QObject*>("sampleReviewState");
+   if(!dialog||!scenario||!panel||!ack||!state||panel->isVisible()){app.exit(22);return;}
+   scenario->setProperty("currentIndex",1);
+   QTimer::singleShot(100,&app,[&,window,dialog,scenario,panel,ack,state](){
+    if(!panel->isVisible()||!ack->isEnabled()||panel->width()>window->width()||!state->property("text").toString().contains("Awaiting")){app.exit(23);return;}
+    ack->forceActiveFocus();QTest::keyClick(window,Qt::Key_Space);
+    QTimer::singleShot(100,&app,[&,dialog,scenario,ack,state](){
+     bool reviewed=dialog->property("acknowledged").toBool()&&!ack->isEnabled()&&state->property("text").toString().contains("nothing applied");
+     scenario->setProperty("currentIndex",2);
+     bool reset=!dialog->property("acknowledged").toBool();
+     scenario->setProperty("currentIndex",1);
+     dialog->setProperty("withdrawn",true);
+     bool withdrawn=!ack->isEnabled()&&!dialog->property("acknowledged").toBool()&&state->property("text").toString().contains("blocked");
+     qInfo()<<"synthetic proposal review, reset, withdrawal"<<reviewed<<reset<<withdrawn;
+     app.exit(reviewed&&reset&&withdrawn?0:24);
+    });
+   });
+  });
+ }
  if(app.arguments().contains("--access-preview-test")){
   auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
   if(!window)return 10;

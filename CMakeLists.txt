@@ -19,3 +19,6 @@ target_link_libraries(access-preview-test PRIVATE Qt6::Core)
 add_test(NAME access-preview-model COMMAND access-preview-test)
 add_test(NAME access-preview-ui COMMAND commander --access-preview-test)
 set_tests_properties(access-preview-ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 15)
+
+add_test(NAME proposal-preview-ui COMMAND commander --proposal-preview-test)
+set_tests_properties(proposal-preview-ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 15)
