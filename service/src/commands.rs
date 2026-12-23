@@ -433,13 +433,10 @@ fn launcher(launch: &[OsString]) -> Command {
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::null());
-    // Only what systemd-run needs to find the user's service manager. The
-    // sandbox clears these again before the program starts.
-    for name in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
-    }
+    // Where the user's service manager listens. MCP clients often start
+    // Commander without this setting, so it is worked out, not passed on.
+    let user = rustix::process::geteuid().as_raw();
+    command.env("XDG_RUNTIME_DIR", format!("/run/user/{user}"));
     command
 }
 

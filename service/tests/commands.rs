@@ -58,6 +58,8 @@ impl Device {
             .arg(base.join("policy.json"))
             .arg("--receipts")
             .arg(base.join("receipts.jsonl"))
+            // MCP clients commonly pass on very little.
+            .env_clear()
             .env("SECRET_MARKER", "ENVIRONMENT-MARKER")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
