@@ -6,6 +6,8 @@
 //! reversed and nothing is lost. A copy of the old version is kept, so every
 //! change can be undone.
 
+mod arrange;
+
 use std::fs::{self, DirBuilder, File};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -37,6 +39,7 @@ const DIFF_BYTES: usize = 16 * 1024;
 const NEEDS: &[Capability] = &[Capability::Write, Capability::Read];
 
 pub const NAMES: [&str; 4] = ["edit_file", "list_changes", "undo_change", "write_file"];
+pub use arrange::NAMES as FOLDER_NAMES;
 
 /// Files that make other programs run something. They can be read, but a
 /// change to them would reach beyond the shared folder.
@@ -147,6 +150,17 @@ impl State {
     }
 }
 
+/// What a change does. Records from before 0.5.0 only wrote files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Write,
+    CreateFolder,
+    Move,
+    Remove,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
@@ -155,9 +169,21 @@ pub struct Record {
     pub client: String,
     pub grant: String,
     pub path: String,
-    /// Missing when the change creates the file.
+    #[serde(default)]
+    pub kind: Kind,
+    /// Where a moved item goes.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Whether the moved or removed item is a folder.
+    #[serde(default)]
+    pub folder: bool,
+    /// The permissions of a removed file.
+    #[serde(default)]
+    pub mode: Option<u32>,
+    /// Missing when the change creates something. For a removed folder it is
+    /// the digest of the list of its contents.
     pub before_sha256: Option<String>,
-    pub after_sha256: String,
+    pub after_sha256: Option<String>,
     /// Only matters for a new file. A replaced one keeps its permissions.
     #[serde(default)]
     pub executable: bool,
@@ -169,15 +195,69 @@ impl Record {
         format!("e{}", self.id)
     }
 
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            Kind::Write if self.before_sha256.is_some() => "edit",
+            Kind::Write => "create",
+            Kind::CreateFolder => "create folder",
+            Kind::Move => "move",
+            Kind::Remove => "remove",
+        }
+    }
+
+    /// The path, or both paths of a move.
+    pub fn target(&self) -> String {
+        match &self.to {
+            Some(to) => format!("{} -> {to}", self.path),
+            None => self.path.clone(),
+        }
+    }
+
+    fn answer(&self, sha256: Option<&String>) -> Value {
+        json!({
+            "change": self.name(), "state": self.state.name(), "path": self.path, "to": self.to, "sha256": sha256
+        })
+    }
+
     fn summary(&self) -> Value {
         json!({
             "change": self.name(),
             "time": self.time,
             "grant": self.grant,
             "path": self.path,
-            "kind": if self.before_sha256.is_some() { "edit" } else { "create" },
+            "to": self.to,
+            "kind": self.kind_name(),
             "state": self.state.name()
         })
+    }
+}
+
+/// A change that passed every check and has no number yet.
+struct Draft {
+    kind: Kind,
+    path: String,
+    to: Option<String>,
+    folder: bool,
+    mode: Option<u32>,
+    executable: bool,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
+    diff: Diff,
+}
+
+impl Draft {
+    fn new(kind: Kind, path: String, diff: Diff) -> Self {
+        Self {
+            kind,
+            path,
+            to: None,
+            folder: false,
+            mode: None,
+            executable: false,
+            before: None,
+            after: None,
+            diff,
+        }
     }
 }
 
@@ -353,10 +433,32 @@ impl Changes {
             DIFF_LINES,
             DIFF_BYTES,
         );
+        let draft = Draft {
+            executable,
+            before,
+            after: Some(after),
+            ..Draft::new(Kind::Write, place.path.clone(), diff)
+        };
+        self.enter(grant, draft, preview, client)
+    }
+
+    /// Show a preview, keep a proposal for the owner, or get ready to act.
+    fn enter(&self, grant: &Grant, draft: Draft, preview: bool, client: &str) -> Outcome<Ready> {
+        let Draft {
+            before,
+            after,
+            diff,
+            ..
+        } = draft;
+        let before_sha256 = before.as_deref().map(digest);
         if preview {
-            return Ok(Ready::Answer(json!({
-                "state": "preview", "path": place.path, "difference": diff.text, "difference_cut": diff.cut
-            })));
+            let mut answer = json!({
+                "state": "preview", "path": draft.path, "difference": diff.text, "difference_cut": diff.cut
+            });
+            if draft.kind == Kind::Remove {
+                answer["sha256"] = json!(before_sha256);
+            }
+            return Ok(Ready::Answer(answer));
         }
         let review = grant.change_mode() == ChangeMode::Review;
         let _lock = self.lock()?;
@@ -365,22 +467,26 @@ impl Changes {
             time: clock::format_utc(clock::now()),
             client: client.chars().take(64).collect(),
             grant: grant.id.clone(),
-            path: place.path.clone(),
-            before_sha256: before.as_deref().map(digest),
-            after_sha256: digest(&after),
-            executable,
+            path: draft.path,
+            kind: draft.kind,
+            to: draft.to,
+            folder: draft.folder,
+            mode: draft.mode,
+            before_sha256,
+            after_sha256: after.as_deref().map(digest),
+            executable: draft.executable,
             state: if review {
                 State::Proposed
             } else {
                 State::Applying
             },
         };
-        self.save(&record, before.as_deref(), &after)?;
+        self.save(&record, before.as_deref(), after.as_deref())?;
         Ok(if review {
             Ready::Answer(json!({
-                "change": record.name(), "state": "proposed", "path": record.path,
+                "change": record.name(), "state": "proposed", "path": record.path, "to": record.to,
                 "difference": diff.text, "difference_cut": diff.cut,
-                "note": "The device owner reviews this change. The file has not changed yet."
+                "note": "The device owner reviews this change. Nothing has changed yet."
             }))
         } else {
             Ready::Apply {
@@ -440,25 +546,34 @@ impl Changes {
             )));
         }
         let waiting = record.state;
-        let after = self.blob(id, "after", &record.after_sha256)?;
+        let after = match &record.after_sha256 {
+            Some(sha256) => self.blob(id, "after", sha256)?,
+            None => Vec::new(),
+        };
         record.state = State::Applying;
         self.write_record(&record)?;
-        let made = self.target(policy, &record, now).and_then(|place| {
-            place
-                .executable(record.executable)
-                .put(record.before_sha256.as_deref(), Some(&after))
-        });
+        let made = if record.kind == Kind::Write {
+            self.target(policy, &record, &record.path, now)
+                .and_then(|place| {
+                    place
+                        .executable(record.executable)
+                        .put(record.before_sha256.as_deref(), Some(&after))
+                })
+        } else {
+            self.arrange(policy, &record, now)
+        };
         record.state = match (&made, waiting) {
             (Ok(()), _) => State::Applied,
+            // Something was taken away and could not be given back. It is
+            // kept, and undoing this change returns it.
+            (Err(_), _) if record.kind == Kind::Remove && self.holds(&record) => State::Applying,
             // The owner may fix the cause and try a proposal again.
             (Err(_), State::Proposed) => State::Proposed,
             (Err(_), _) => State::Failed,
         };
         self.write_record(&record)?;
         made?;
-        Ok(
-            json!({"change": record.name(), "state": "applied", "path": record.path, "sha256": record.after_sha256}),
-        )
+        Ok(record.answer(record.after_sha256.as_ref()))
     }
 
     pub fn undo(&self, policy: &Policy, id: u64, now: i64) -> Outcome<Value> {
@@ -470,17 +585,19 @@ impl Changes {
                 record.state.name()
             )));
         }
-        let before = match &record.before_sha256 {
-            Some(sha256) => Some(self.blob(id, "before", sha256)?),
-            None => None,
-        };
-        self.target(policy, &record, now)?
-            .put(Some(&record.after_sha256), before.as_deref())?;
+        if record.kind == Kind::Write {
+            let before = match &record.before_sha256 {
+                Some(sha256) => Some(self.blob(id, "before", sha256)?),
+                None => None,
+            };
+            self.target(policy, &record, &record.path, now)?
+                .put(record.after_sha256.as_deref(), before.as_deref())?;
+        } else {
+            self.arrange_back(policy, &record, now)?;
+        }
         record.state = State::Undone;
         self.write_record(&record)?;
-        Ok(
-            json!({"change": record.name(), "state": "undone", "path": record.path, "sha256": record.before_sha256}),
-        )
+        Ok(record.answer(record.before_sha256.as_ref()))
     }
 
     /// Mark a change that was refused at the last step.
@@ -511,10 +628,18 @@ impl Changes {
             Some(sha256) => self.blob(id, "before", sha256)?,
             None => Vec::new(),
         };
-        let after = self.blob(id, "after", &record.after_sha256)?;
+        let after = match &record.after_sha256 {
+            Some(sha256) => self.blob(id, "after", sha256)?,
+            None => Vec::new(),
+        };
         // The owner decides on this, so nothing may be left out.
-        let executable = record.executable && record.before_sha256.is_none();
-        let diff = describe(&before, &after, executable, usize::MAX, usize::MAX);
+        let facts = Facts {
+            kind: record.kind,
+            folder: record.folder,
+            to: record.to.as_deref(),
+            executable: record.executable && record.before_sha256.is_none(),
+        };
+        let diff = explain(facts, &before, &after, usize::MAX, usize::MAX);
         Ok((record, diff))
     }
 
@@ -524,12 +649,8 @@ impl Changes {
 
     // Finding the file.
 
-    fn target(&self, policy: &Policy, record: &Record, now: i64) -> Outcome<Place> {
-        let mut place = self.place(
-            policy,
-            policy.grant(&record.grant, NEEDS, now)?,
-            &record.path,
-        )?;
+    fn target(&self, policy: &Policy, record: &Record, path: &str, now: i64) -> Outcome<Place> {
+        let mut place = self.place(policy, policy.grant(&record.grant, NEEDS, now)?, path)?;
         place.limit = MAX_SAVED_BYTES;
         Ok(place)
     }
@@ -565,15 +686,21 @@ impl Changes {
         }
         let (folder, name) = path.rsplit_once('/').unwrap_or((".", &path));
         if name == "." || name.chars().any(char::is_control) {
-            return Err(Fault::invalid("Give the path of a file."));
+            return Err(Fault::invalid(
+                "Give the path of something inside the granted folder.",
+            ));
         }
-        let folder = scope.open_dir(folder)?;
+        let folder = scope.open_dir(folder).map_err(|fault| match fault.code {
+            "not_found" => Fault::new("not_found", "The folder that path is in does not exist."),
+            _ => fault,
+        })?;
         Ok(Place {
             name: name.to_owned(),
             folder,
             path,
             limit: MAX_BYTES,
             executable: false,
+            mode: None,
         })
     }
 
@@ -619,14 +746,14 @@ impl Changes {
         Ok(ids.last().map_or(1, |last| last.saturating_add(1)))
     }
 
-    fn save(&self, record: &Record, before: Option<&[u8]>, after: &[u8]) -> Outcome<()> {
+    fn save(&self, record: &Record, before: Option<&[u8]>, after: Option<&[u8]>) -> Outcome<()> {
         let failed = |_| unavailable("the undo copy cannot be saved.");
         let folder = self.folder()?.join(record.name());
         DirBuilder::new()
             .mode(0o700)
             .create(&folder)
             .map_err(failed)?;
-        for (name, data) in [("before", before), ("after", Some(after))] {
+        for (name, data) in [("before", before), ("after", after)] {
             if let Some(data) = data {
                 let mut file = private_file(&folder.join(name), true).map_err(failed)?;
                 file.write_all(data)
@@ -733,6 +860,8 @@ struct Place {
     path: String,
     limit: usize,
     executable: bool,
+    /// Permissions for a file that is put back.
+    mode: Option<u32>,
 }
 
 impl Place {
@@ -836,7 +965,8 @@ impl Place {
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         // The system's usual mask applies to a new file.
-        let mode = Mode::from_raw_mode(match (&like, self.executable) {
+        let keep = like.map(|like| like.st_mode).or(self.mode);
+        let mode = Mode::from_raw_mode(match (keep, self.executable) {
             (Some(_), _) => 0o600,
             (None, true) => 0o777,
             (None, false) => 0o666,
@@ -845,9 +975,9 @@ impl Place {
             File::from(openat(&self.folder, spare, flags, mode).map_err(Fault::from_errno)?);
         let failed = |_| Fault::new("io_error", "The new version could not be written.");
         file.write_all(data).map_err(failed)?;
-        if let Some(like) = like {
+        if let Some(keep) = keep {
             // Never carry over set-user or set-group bits.
-            fchmod(&file, Mode::from_raw_mode(like.st_mode & 0o777)).map_err(Fault::from_errno)?;
+            fchmod(&file, Mode::from_raw_mode(keep & 0o777)).map_err(Fault::from_errno)?;
         }
         file.sync_all().map_err(failed)
     }
@@ -935,6 +1065,48 @@ fn has_attributes(fd: impl AsFd) -> Outcome<bool> {
         Err(Errno::OPNOTSUPP) => Ok(false),
         Err(Errno::RANGE) => Ok(true),
         Err(error) => Err(Fault::from_errno(error)),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Facts<'a> {
+    kind: Kind,
+    folder: bool,
+    to: Option<&'a str>,
+    executable: bool,
+}
+
+/// What a change does, in words and with the contents it concerns.
+fn explain(
+    record: Facts<'_>,
+    before: &[u8],
+    after: &[u8],
+    max_lines: usize,
+    max_bytes: usize,
+) -> Diff {
+    let say = |text: String| Diff { text, cut: false };
+    let what = if record.folder { "folder" } else { "file" };
+    match record.kind {
+        Kind::Write => describe(before, after, record.executable, max_lines, max_bytes),
+        Kind::CreateFolder => say("Creates this folder.\n".into()),
+        Kind::Move => say(format!(
+            "Moves this {what} to {}.\n",
+            record.to.unwrap_or("-")
+        )),
+        Kind::Remove if record.folder => {
+            let text = String::from_utf8_lossy(before);
+            let (list, cut) = arrange::listing(&text, max_lines, max_bytes);
+            let count = text.lines().count();
+            Diff {
+                text: format!("Removes this folder and the {count} things in it.\n{list}"),
+                cut,
+            }
+        }
+        Kind::Remove => {
+            let mut diff = describe(before, after, false, max_lines, max_bytes);
+            diff.text.insert_str(0, "Removes this file.\n");
+            diff
+        }
     }
 }
 
@@ -1027,6 +1199,7 @@ mod tests {
             path: "file".into(),
             limit: MAX_BYTES,
             executable: false,
+            mode: None,
         };
         test(&place, &folder);
         let left: Vec<_> = fs::read_dir(&folder)

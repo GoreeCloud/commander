@@ -1,6 +1,6 @@
 # Competitive objectives
 
-Internal revision rev.4 · Document edition 0.1.0 · Last edited 2026-12-23T17:27:58+00:00
+Internal revision rev.5 · Document edition 0.1.0 · Last edited 2026-12-23T18:21:04+00:00
 
 Commander is meant to replace Remote Desktop Commander. It does not match it yet.
 
@@ -9,7 +9,7 @@ Commander is meant to replace Remote Desktop Commander. It does not match it yet
 | List, read and search files | Yes | Yes, inside grants | Keep |
 | Run commands and read their output | Yes | Yes, for approved programs in a sandbox, including builds without network access | Keep |
 | Edit and create files | Yes | Yes, with review and undo | Keep |
-| Create folders, move and remove files | Yes | No | Yes, with undo |
+| Create folders, move and remove files | Yes | Yes, with review and undo | Keep |
 | Remote connection | Yes, through its maker's service | No | Yes, self-hosted and private |
 | Folder limits enforced by the kernel | Not assessed | Yes | Keep |
 | Access that ends by itself | Not assessed | Yes, within 90 days | Keep |

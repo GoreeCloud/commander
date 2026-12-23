@@ -1,8 +1,8 @@
 # Commander device core
 
-Internal revision rev.5 · Document edition 0.1.0 · Last edited 2026-12-23T17:27:58+00:00
+Internal revision rev.6 · Document edition 0.1.0 · Last edited 2026-12-23T18:21:04+00:00
 
-A small program that lets an AI client read chosen folders, change files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, with read-only access to its own source code.
+A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, with read-only access to its own source code.
 
 ## What it does
 
@@ -19,13 +19,16 @@ A small program that lets an AI client read chosen folders, change files there, 
 | `stop_command` | Stops a program and everything it started | nothing more |
 | `edit_file` | Replaces exact pieces of text and shows the difference | `write` and `read` |
 | `write_file` | Creates a text file, or replaces a whole one | `write` and `read` |
-| `undo_change` | Puts back the version from before a change | `write` and `read` |
+| `create_folder` | Creates one folder | `write` and `read` |
+| `move_item` | Moves or renames one file or folder inside a grant | `write` and `read` |
+| `remove_item` | Removes one file, or one folder with everything in it | `remove`, `write` and `read` |
+| `undo_change` | Puts back the version from before a change, a moved item or a removed one | `write` and `read` |
 | `list_changes` | Recent changes and what became of them | `write` and `read` |
 | `list_results` | What commands made, changed or deleted in the work area | `run`, `read` and a work area |
 | `save_result` | Copies one finished file from the work area to the real folder | `run`, `read`, `write` and a work area |
 | `clear_work_area` | Empties the work area | `run` and a work area |
 
-It cannot delete, move or rename your files, create folders or manage other processes, and it opens no network port. The client starts it and talks to it over standard input and output.
+It cannot manage other processes, and it opens no network port. The client starts it and talks to it over standard input and output.
 
 ## The policy
 
@@ -51,7 +54,8 @@ It cannot delete, move or rename your files, create folders or manage other proc
 - The policy must belong to the account running Commander, and no other account may be able to write to it.
 - It is read again for every call. To stop all access at once, set `"disabled": true` or delete the file.
 - `run` needs a list of programs, each a full path under `/usr` or a tool folder (see [Builds](#builds)). There is no shell unless you list one. Leave out `run` and `programs` to allow reading only.
-- `write` lets a client ask for changes. You approve each one, unless the grant also has `"changes": "apply"`.
+- `write` lets a client ask to edit and create files, create folders, and move or rename. You approve each change, unless the grant also has `"changes": "apply"`.
+- `remove` lets a client ask to remove files and folders. It is separate, and needs `write` too.
 - An error anywhere in the policy means no access at all.
 
 ```console
@@ -85,6 +89,19 @@ Use `discard` to turn a change down and `undo` to take one back. `show` always s
 - The `--changes` folder keeps a copy of each file before and after. Commander creates it, private to your account. The copies hold file contents, so protect that folder like the files themselves.
 - These cannot be changed: links, files with more than one name, special permissions or another owner, protected names, and names that make other programs run something, such as `.git`, `.bashrc` and `.config`.
 - A folder that holds the policy, the receipts, the undo copies or Commander itself cannot be changed at all.
+
+## Folders, moves and removal
+
+These follow the same rules as file changes: you approve each one unless the grant says `"changes": "apply"`, and each one can be undone.
+
+- **Nothing is overwritten.** A move only lands on a free name. An undo is refused if something newer has taken the old name.
+- **Nothing is erased.** A removed item moves into the `--changes` folder and stays there, so the space is not freed. Undo brings back the same item. To free the space, delete that change's folder yourself.
+- **You see what goes.** To remove something, a client first asks for a preview. It lists everything in a folder and gives a SHA-256 to send back. If anything in the folder is added, removed or changed after that, the removal is refused.
+- **Some folders stay.** A folder is not moved or removed if it holds protected names, startup files such as `.git`, sockets, another disk, anything from another account, or more than 20,000 items.
+- **Moves stay inside one grant.** Links are never moved by themselves, only inside a folder that is moved.
+- **Undoing a new folder** only works while it is empty.
+
+If the `--changes` folder is on another disk, single files up to 64 MB can still be removed, using a copy. Undo then restores the contents and permissions, but not the old date. Whole folders cannot be removed that way.
 
 ## Builds
 
@@ -151,8 +168,9 @@ If Bubblewrap is older than 0.12.0, or any part of the sandbox or its limits is 
 - The disk limit is a check by Commander, not a hard quota.
 - The client name in a receipt is what the client calls itself. Nothing verifies it.
 - Any program running as the same account can already read the same files. This limits the client, not the account.
-- The receipt log and the undo copies grow for now. Changes stop at 10,000 undo copies.
+- The receipt log, the undo copies and the removed items grow for now. Changes stop at 10,000 undo copies.
 - Only UTF-8 text files up to 2 MB can be edited. Storage that cannot swap two files in one step, such as some network folders, is refused.
+- A program that has a file open keeps using it after the file is moved or removed, and can still write to it.
 - Approved changes can still put harmful text in an ordinary script that you run later. Review changes to scripts with care.
 - Linux 5.6 or newer is required. Commands also need Bubblewrap 0.12.0, systemd with a user session, and user namespaces. Other systems are not supported.
 

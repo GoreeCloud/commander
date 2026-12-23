@@ -279,6 +279,9 @@ impl Server {
             .iter()
             .find_map(|key| text(key));
         let mut target = named.unwrap_or("-").to_owned();
+        if let ("move_item", Some(to)) = (name, text("to")) {
+            target = format!("{target} -> {to}");
+        }
         let next = Policy::load(&self.policy, now).and_then(|policy| {
             policy.ensure_enabled()?;
             let ready = match name {
@@ -295,6 +298,13 @@ impl Server {
                 "read_output" => Ready::Answer(self.commands.read_output(&policy, arguments, now)?),
                 "stop_command" => Ready::Answer(self.commands.stop_command(arguments)?),
                 "list_changes" => Ready::Answer(self.changes.list(&policy, arguments, now)?),
+                "create_folder" => self
+                    .changes
+                    .prepare_folder(&policy, arguments, client, now)?,
+                "move_item" => self.changes.prepare_move(&policy, arguments, client, now)?,
+                "remove_item" => self
+                    .changes
+                    .prepare_remove(&policy, arguments, client, now)?,
                 "save_result" => self
                     .changes
                     .prepare_result(&policy, arguments, client, now)?,
@@ -353,7 +363,7 @@ impl Server {
             client: "owner",
             tool: action.tool(),
             grant: &record.grant,
-            target: &format!("{} ({})", record.path, record.name()),
+            target: &format!("{} ({})", record.target(), record.name()),
             outcome: "ok",
         })?;
         self.finish_change(action, id, "owner")
@@ -415,6 +425,7 @@ pub fn is_tool(name: &str) -> bool {
         &commands::NAMES,
         &changes::NAMES,
         &work::NAMES,
+        &changes::FOLDER_NAMES,
     ]
     .concat()
     .contains(&name)

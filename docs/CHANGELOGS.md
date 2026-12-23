@@ -1,6 +1,6 @@
 # Changes
 
-Internal revision rev.7 · Document edition 0.1.0 · Last edited 2026-12-23T17:27:58+00:00
+Internal revision rev.8 · Document edition 0.1.0 · Last edited 2026-12-23T18:21:04+00:00
 
 Nothing has been released.
 
@@ -10,6 +10,7 @@ Nothing has been released.
 - Added these six project documents.
 - Made the source public under Apache-2.0, with GitHub checks for the device core.
 - Began the first trial on a real folder, read-only. Listing, reading and searching matched the system's own answers for every file.
+- Device core 0.5.0: added creating folders, moving and renaming, and removal with undo. Removal has its own permission, `remove`. A grant with `write` can now also create folders and move items. Versions before 0.5.0 cannot read the undo records that 0.5.0 makes.
 - Device core 0.4.0: approved commands can now build. They write in a private work area, may use tools from folders you name, and a finished file is saved with the same review and undo as any other change. Existing policies work as before and stay read-only.
 - Device core 0.3.0: added file editing with owner review, a check against other programs' changes, and undo. Added `call`, so Commander can be used through Remote Desktop Commander. Existing policies work as before.
 - Device core 0.2.0: added sandboxed commands with paged output, time limits and a stop tool. Policies without `run` work as before. Commands need Bubblewrap 0.12.0 and systemd.
