@@ -1,6 +1,6 @@
 # Commander device core
 
-Internal revision rev.8 · Document edition 0.1.0 · Last edited 2026-12-23T19:40:54+00:00
+Internal revision rev.9 · Document edition 0.1.0 · Last edited 2026-12-23T20:57:01+00:00
 
 A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, where it may read, edit, create and move files in two project folders. It may not remove files or run programs there.
 
@@ -144,19 +144,22 @@ $ gc-commander call --policy policy.json --receipts receipts.jsonl start_command
 
 ## Reading through Mesh
 
-[GoreeCloud Mesh](https://github.com/GoreeCloud/mesh) can let an AI client on another device use Commander's reading tools. Commander needs no network code or open port for this: Mesh starts it over SSH. This was tested on one computer with a throwaway SSH server. It is not in use yet.
+[GoreeCloud Mesh](https://github.com/GoreeCloud/mesh) can let an AI client on another device use Commander's reading tools. Commander needs no network code or open port for this. The computer with the files connects out to the one with the Gateway, so nothing has to reach in.
 
 1. **Give Mesh its own policy**, such as `mesh-policy.json`, with only `list`, `read` and `search`. Do not reuse a policy that allows changes.
-2. **Give Mesh its own key**, and let that key do one thing. In `authorized_keys` on the computer with the files, on one line:
+2. **On the computer with the files**, make a new SSH key and an SSH settings file. Pin the host key of the other computer, turn off passwords and forwarding, and set `ServerAliveInterval`. Run [mesh/link.sh](mesh/link.sh) as a user service that restarts after it ends.
+3. **On the computer with the Gateway**, install [mesh/door.py](mesh/door.py) and let the key do one thing. In `authorized_keys`, on one line:
 
 ```text
-from="<MESH ADDRESS>",restrict,command="exec <PATH>/gc-commander serve --policy <PATH>/mesh-policy.json --receipts <PATH>/receipts.jsonl" ssh-ed25519 <KEY>
+from="<ADDRESS>",restrict,command="exec /usr/bin/python3 -I <PATH>/door.py wait <SOCKET>" ssh-ed25519 <KEY>
 ```
 
-3. **Add a service to the Gateway** whose command is `ssh -T <HOST>`. In the SSH settings, pin the host key, turn off passwords and forwarding, and set `ServerAliveInterval`, so a sleeping computer is noticed.
-4. **Review the tools** with `mesh-gateway -review`, and permit only `commander_access`, `file_info`, `list_directory`, `read_file` and `search_files`.
+4. **Add a service to the Gateway** with the command `/usr/bin/python3 -I <PATH>/door.py enter <SOCKET>`. Keep the socket in a folder that only this account can open.
+5. **Review the tools** with `mesh-gateway -review`, and permit only `commander_access`, `file_info`, `list_directory`, `read_file` and `search_files`.
 
-Do not add `--changes`. Without it, no tool can change a file, whatever the policy says. If someone takes over the Mesh server, they can read what the Mesh policy allows, and nothing more. To stop them, set `"disabled": true` in that policy or remove the key.
+`link.sh` starts Commander without a folder for changes, so no tool can change a file, whatever the policy says. Someone who takes over the Gateway can read what the Mesh policy allows, and nothing more. Someone who takes the key can only wait behind the door. They could then answer Mesh with false contents, so protect the key like a password.
+
+To stop it, set `"disabled": true` in the Mesh policy, stop the user service, or remove the key. One Gateway session is served at a time. If the computer with the files sleeps, the Gateway gives up after 20 seconds, and the link comes back by itself.
 
 ## How commands are contained
 
@@ -200,6 +203,7 @@ MCP 2026-07-28 (stateless), and the older `initialize` handshake for 2025-11-25 
 $ cargo test --locked
 $ cargo clippy --locked --all-targets -- -D warnings
 $ cargo build --locked --release
+$ python3 -I mesh/test_link.py target/release/gc-commander
 ```
 
 The tests start the real program and the real sandbox, and use made-up files only. They fail where the sandbox cannot run.
