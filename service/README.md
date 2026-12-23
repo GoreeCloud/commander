@@ -1,8 +1,8 @@
 # Commander device core
 
-Internal revision rev.4 · Document edition 0.1.0 · Last edited 2026-12-23T13:34:34+00:00
+Internal revision rev.5 · Document edition 0.1.0 · Last edited 2026-12-23T17:27:58+00:00
 
-A small program that lets an AI client read chosen folders, change text files there, and run programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, with read-only access to its own source code.
+A small program that lets an AI client read chosen folders, change files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, with read-only access to its own source code.
 
 ## What it does
 
@@ -21,6 +21,9 @@ A small program that lets an AI client read chosen folders, change text files th
 | `write_file` | Creates a text file, or replaces a whole one | `write` and `read` |
 | `undo_change` | Puts back the version from before a change | `write` and `read` |
 | `list_changes` | Recent changes and what became of them | `write` and `read` |
+| `list_results` | What commands made, changed or deleted in the work area | `run`, `read` and a work area |
+| `save_result` | Copies one finished file from the work area to the real folder | `run`, `read`, `write` and a work area |
+| `clear_work_area` | Empties the work area | `run` and a work area |
 
 It cannot delete, move or rename your files, create folders or manage other processes, and it opens no network port. The client starts it and talks to it over standard input and output.
 
@@ -47,7 +50,7 @@ It cannot delete, move or rename your files, create folders or manage other proc
 - Nothing is shared unless a grant names it. Every grant must end within 90 days.
 - The policy must belong to the account running Commander, and no other account may be able to write to it.
 - It is read again for every call. To stop all access at once, set `"disabled": true` or delete the file.
-- `run` needs a list of programs, each a full path under `/usr`. There is no shell unless you list one. Leave out `run` and `programs` to allow reading only.
+- `run` needs a list of programs, each a full path under `/usr` or a tool folder (see [Builds](#builds)). There is no shell unless you list one. Leave out `run` and `programs` to allow reading only.
 - `write` lets a client ask for changes. You approve each one, unless the grant also has `"changes": "apply"`.
 - An error anywhere in the policy means no access at all.
 
@@ -83,6 +86,28 @@ Use `discard` to turn a change down and `undo` to take one back. `show` always s
 - These cannot be changed: links, files with more than one name, special permissions or another owner, protected names, and names that make other programs run something, such as `.git`, `.bashrc` and `.config`.
 - A folder that holds the policy, the receipts, the undo copies or Commander itself cannot be changed at all.
 
+## Builds
+
+Commands are read-only unless the grant has a `build` section. Then each one can write, but only in a private work area:
+
+```json
+"build": {
+  "tools": ["/opt/example/compiler"],
+  "environment": {"BUILD_MODE": "offline"},
+  "memory_mb": 2048,
+  "disk_mb": 4096
+}
+```
+
+- The command sees your folder at `/work` and can create, change and delete files there. Everything it does lands in the work area. Your real folder never changes.
+- The work area is kept for the next command, so repeated builds are fast. `clear_work_area` starts over.
+- `save_result` copies one finished file to the real folder. It follows the same rules as any other file change: you approve it unless the grant says otherwise, and it can be undone. It can save files up to 64 MB, including programs.
+- `tools` lists folders with compilers or libraries. Commands see them read-only, their `bin` folders are searched first, and protected names in them stay hidden. A tool folder that any account can change is refused.
+- Every setting is optional. `"build": {}` gives a work area with 2 GB of memory and 4 GB of disk space.
+- One command at a time can use a work area. It is stopped if the work area grows past its limit, or if the disk has less than 2 GB free. This is checked every five seconds, so a fast program can go somewhat over.
+- There is no network, so anything a build downloads must already be there.
+- Work areas are kept in the `--changes` folder. That folder must be on a disk that supports Linux overlays, such as ext4 or Btrfs.
+
 ## Beside Remote Desktop Commander
 
 Both can run on the same computer and work on the same files. Commander notices when the other one changed a file and refuses to overwrite it. Remote Desktop Commander has no such check: if it saves a file it read before Commander's change, Commander's change is lost. Do not let both edit one file at the same moment. The `before` and `after` copies remain in the changes folder.
@@ -106,10 +131,10 @@ Each command runs in its own [Bubblewrap](https://github.com/containers/bubblewr
 
 | A command | Detail |
 | --- | --- |
-| Sees | The granted folder at `/work`, `/usr`, and an empty `/tmp` of 256 MB. The first two are read-only |
+| Sees | The granted folder at `/work`, `/usr`, any tool folders, and an empty `/tmp` of 256 MB. All but `/tmp` are read-only, unless a work area takes the writes to `/work` |
 | Does not see | Your home folder, other folders, other programs, your settings and environment, files the client left open, or any network |
 | Cannot find | Protected names, sockets and pipes in the granted folder. They are covered before it starts |
-| Can use | 1 GB of memory, 128 processes, low processor priority and at most one hour. Four commands can run at once |
+| Can use | 1 GB of memory and 128 processes, or the build limit and 512 processes with a work area, low processor priority and at most one hour. Four commands can run at once |
 | Ends when | It finishes, its time is up, the client stops it, you end access, or Commander closes. Everything it started ends too |
 
 If Bubblewrap is older than 0.12.0, or any part of the sandbox or its limits is missing, no command runs. Older versions have a [known flaw](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx).
@@ -121,11 +146,13 @@ If Bubblewrap is older than 0.12.0, or any part of the sandbox or its limits is 
 - Protected names are covered when a command starts. A protected file or socket created, renamed or moved into the folder while it runs is not covered.
 - The program list says what a client may start, not everything that can happen inside. Programs such as `git`, `find` or a shell can start other programs from `/usr`. The sandbox is what contains them.
 - The sandbox does not filter system calls. It can reach kernel features such as key storage, and a flaw in the Linux kernel could let a hostile program out, so do not run programs you believe are malicious.
-- A command cannot use tools installed in your home folder, or keep any file it makes.
+- If you change the real folder after a command changed the same file, later commands keep seeing the command's version. Clear the work area to start from the real folder.
+- A saved program is one that the commands made. Commander does not check what it does, and outside the sandbox it can do anything your account can. The review shows its size and SHA-256, not its contents.
+- The disk limit is a check by Commander, not a hard quota.
 - The client name in a receipt is what the client calls itself. Nothing verifies it.
 - Any program running as the same account can already read the same files. This limits the client, not the account.
 - The receipt log and the undo copies grow for now. Changes stop at 10,000 undo copies.
-- Only UTF-8 text files up to 2 MB can be changed. Storage that cannot swap two files in one step, such as some network folders, is refused.
+- Only UTF-8 text files up to 2 MB can be edited. Storage that cannot swap two files in one step, such as some network folders, is refused.
 - Approved changes can still put harmful text in an ordinary script that you run later. Review changes to scripts with care.
 - Linux 5.6 or newer is required. Commands also need Bubblewrap 0.12.0, systemd with a user session, and user namespaces. Other systems are not supported.
 

@@ -26,8 +26,10 @@ use crate::clock;
 use crate::fault::{Fault, Outcome};
 use crate::policy::{Capability, ChangeMode, Grant, Policy};
 use crate::receipts::hex;
+use crate::work::{Area, Made};
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_SAVED_BYTES: usize = crate::work::MAX_RESULT_BYTES as usize;
 const MAX_EDITS: usize = 50;
 const MAX_CHANGES: u64 = 10_000;
 const DIFF_LINES: usize = 200;
@@ -94,6 +96,17 @@ struct WriteArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SaveArgs {
+    grant: String,
+    path: String,
+    to: Option<String>,
+    sha256: Option<String>,
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UndoArgs {
     change: String,
 }
@@ -145,6 +158,9 @@ pub struct Record {
     /// Missing when the change creates the file.
     pub before_sha256: Option<String>,
     pub after_sha256: String,
+    /// Only matters for a new file. A replaced one keeps its permissions.
+    #[serde(default)]
+    pub executable: bool,
     pub state: State,
 }
 
@@ -263,7 +279,14 @@ impl Changes {
                 return Err(too_large());
             }
         }
-        self.prepare(grant, &place, Some(before), text, a.preview, client)
+        self.prepare(
+            grant,
+            &place,
+            Some(before),
+            Made::text(text),
+            a.preview,
+            client,
+        )
     }
 
     pub fn prepare_write(
@@ -282,20 +305,29 @@ impl Changes {
         }
         let grant = policy.grant(&a.grant, NEEDS, now)?;
         let place = self.place(policy, grant, &a.path)?;
-        let before = place.current()?;
-        match (&before, &a.sha256) {
-            (None, None) => {}
-            (None, Some(_)) => return Err(conflict()),
-            (Some(_), None) => {
-                return Err(Fault::new(
-                    "already_exists",
-                    "That file exists. Read it and send its sha256 to replace it.",
-                ));
-            }
-            (Some(data), Some(sha256)) if digest(data) == *sha256 => {}
-            (Some(_), Some(_)) => return Err(conflict()),
-        }
-        self.prepare(grant, &place, before, a.text, a.preview, client)
+        let before = place.current_if(a.sha256.as_deref())?;
+        self.prepare(grant, &place, before, Made::text(a.text), a.preview, client)
+    }
+
+    /// Take a file that a command made in the work area.
+    pub fn prepare_result(
+        &self,
+        policy: &Policy,
+        arguments: &Value,
+        client: &str,
+        now: i64,
+    ) -> Outcome<Ready> {
+        let a: SaveArgs = args(arguments)?;
+        let grant = policy.grant(
+            &a.grant,
+            &[Capability::Write, Capability::Read, Capability::Run],
+            now,
+        )?;
+        let mut place = self.place(policy, grant, a.to.as_ref().unwrap_or(&a.path))?;
+        place.limit = MAX_SAVED_BYTES;
+        let made = Area::open(self.folder.as_deref(), grant)?.read(&a.path, &policy.deny_names)?;
+        let before = place.current_if(a.sha256.as_deref())?;
+        self.prepare(grant, &place, before, made, a.preview, client)
     }
 
     fn prepare(
@@ -303,15 +335,24 @@ impl Changes {
         grant: &Grant,
         place: &Place,
         before: Option<Vec<u8>>,
-        after: String,
+        made: Made,
         preview: bool,
         client: &str,
     ) -> Outcome<Ready> {
-        if before.as_deref() == Some(after.as_bytes()) {
+        let Made {
+            data: after,
+            executable,
+        } = made;
+        if before.as_deref() == Some(after.as_slice()) {
             return Err(Fault::invalid("That would not change anything."));
         }
-        let old = String::from_utf8_lossy(before.as_deref().unwrap_or_default()).into_owned();
-        let diff = difference(&old, &after);
+        let diff = describe(
+            before.as_deref().unwrap_or_default(),
+            &after,
+            executable && before.is_none(),
+            DIFF_LINES,
+            DIFF_BYTES,
+        );
         if preview {
             return Ok(Ready::Answer(json!({
                 "state": "preview", "path": place.path, "difference": diff.text, "difference_cut": diff.cut
@@ -326,14 +367,15 @@ impl Changes {
             grant: grant.id.clone(),
             path: place.path.clone(),
             before_sha256: before.as_deref().map(digest),
-            after_sha256: digest(after.as_bytes()),
+            after_sha256: digest(&after),
+            executable,
             state: if review {
                 State::Proposed
             } else {
                 State::Applying
             },
         };
-        self.save(&record, before.as_deref(), after.as_bytes())?;
+        self.save(&record, before.as_deref(), &after)?;
         Ok(if review {
             Ready::Answer(json!({
                 "change": record.name(), "state": "proposed", "path": record.path,
@@ -401,9 +443,11 @@ impl Changes {
         let after = self.blob(id, "after", &record.after_sha256)?;
         record.state = State::Applying;
         self.write_record(&record)?;
-        let made = self
-            .target(policy, &record, now)
-            .and_then(|place| place.put(record.before_sha256.as_deref(), Some(&after)));
+        let made = self.target(policy, &record, now).and_then(|place| {
+            place
+                .executable(record.executable)
+                .put(record.before_sha256.as_deref(), Some(&after))
+        });
         record.state = match (&made, waiting) {
             (Ok(()), _) => State::Applied,
             // The owner may fix the cause and try a proposal again.
@@ -469,12 +513,8 @@ impl Changes {
         };
         let after = self.blob(id, "after", &record.after_sha256)?;
         // The owner decides on this, so nothing may be left out.
-        let diff = compare(
-            &String::from_utf8_lossy(&before),
-            &String::from_utf8_lossy(&after),
-            usize::MAX,
-            usize::MAX,
-        );
+        let executable = record.executable && record.before_sha256.is_none();
+        let diff = describe(&before, &after, executable, usize::MAX, usize::MAX);
         Ok((record, diff))
     }
 
@@ -485,11 +525,13 @@ impl Changes {
     // Finding the file.
 
     fn target(&self, policy: &Policy, record: &Record, now: i64) -> Outcome<Place> {
-        self.place(
+        let mut place = self.place(
             policy,
             policy.grant(&record.grant, NEEDS, now)?,
             &record.path,
-        )
+        )?;
+        place.limit = MAX_SAVED_BYTES;
+        Ok(place)
     }
 
     fn place(&self, policy: &Policy, grant: &Grant, path: &str) -> Outcome<Place> {
@@ -530,31 +572,15 @@ impl Changes {
             name: name.to_owned(),
             folder,
             path,
+            limit: MAX_BYTES,
+            executable: false,
         })
     }
 
     // Keeping records.
 
     fn folder(&self) -> Outcome<&Path> {
-        let folder = self
-            .folder
-            .as_deref()
-            .ok_or_else(|| unavailable("no folder was set for undo copies."))?;
-        let made = DirBuilder::new().mode(0o700).create(folder);
-        if made.is_err_and(|error| error.kind() != std::io::ErrorKind::AlreadyExists) {
-            return Err(unavailable("the folder for undo copies cannot be created."));
-        }
-        let info = fs::symlink_metadata(folder)
-            .map_err(|_| unavailable("the folder for undo copies is missing."))?;
-        if !info.is_dir()
-            || info.uid() != rustix::process::geteuid().as_raw()
-            || info.mode() & 0o077 != 0
-        {
-            return Err(unavailable(
-                "the folder for undo copies must be private to this account.",
-            ));
-        }
-        Ok(folder)
+        private_folder(self.folder.as_deref())
     }
 
     fn lock(&self) -> Outcome<Lock> {
@@ -648,6 +674,27 @@ impl Changes {
     }
 }
 
+/// The folder for undo copies and work areas, made private if it is new.
+pub(crate) fn private_folder(folder: Option<&Path>) -> Outcome<&Path> {
+    let folder =
+        folder.ok_or_else(|| unavailable("no folder was set for undo copies and work areas."))?;
+    let made = DirBuilder::new().mode(0o700).create(folder);
+    if made.is_err_and(|error| error.kind() != std::io::ErrorKind::AlreadyExists) {
+        return Err(unavailable("the folder for undo copies cannot be created."));
+    }
+    let info = fs::symlink_metadata(folder)
+        .map_err(|_| unavailable("the folder for undo copies is missing."))?;
+    if !info.is_dir()
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || info.mode() & 0o077 != 0
+    {
+        return Err(unavailable(
+            "the folder for undo copies must be private to this account.",
+        ));
+    }
+    Ok(folder)
+}
+
 pub fn parse_id(name: &str) -> Outcome<u64> {
     name.strip_prefix('e')
         .and_then(|number| number.parse().ok())
@@ -655,13 +702,10 @@ pub fn parse_id(name: &str) -> Outcome<u64> {
 }
 
 fn too_large() -> Fault {
-    Fault::new(
-        "too_large",
-        format!("Files over {MAX_BYTES} bytes are not changed."),
-    )
+    Fault::new("too_large", "That file is too large to change.")
 }
 
-fn private_file(path: &Path, new: bool) -> std::io::Result<File> {
+pub(crate) fn private_file(path: &Path, new: bool) -> std::io::Result<File> {
     let mut options = File::options();
     options
         .write(true)
@@ -687,9 +731,33 @@ struct Place {
     folder: OwnedFd,
     name: String,
     path: String,
+    limit: usize,
+    executable: bool,
 }
 
 impl Place {
+    fn executable(mut self, executable: bool) -> Self {
+        self.executable = executable;
+        self
+    }
+
+    /// The file as it is now, if that is the version the client named.
+    fn current_if(&self, sha256: Option<&str>) -> Outcome<Option<Vec<u8>>> {
+        let before = self.current()?;
+        match (&before, sha256) {
+            (None, None) => {}
+            (Some(_), None) => {
+                return Err(Fault::new(
+                    "already_exists",
+                    "That file exists. Read it and send its sha256 to replace it.",
+                ));
+            }
+            (Some(data), Some(sha256)) if digest(data) == sha256 => {}
+            _ => return Err(conflict()),
+        }
+        Ok(before)
+    }
+
     /// The file as it is now, or nothing if the name is free.
     fn current(&self) -> Outcome<Option<Vec<u8>>> {
         Ok(self.read(&self.name)?.map(|(data, _)| data))
@@ -724,10 +792,10 @@ impl Place {
         }
         let mut data = Vec::new();
         File::from(fd)
-            .take(MAX_BYTES as u64 + 1)
+            .take(self.limit as u64 + 1)
             .read_to_end(&mut data)
             .map_err(|_| Fault::new("io_error", "The file could not be read."))?;
-        if data.len() > MAX_BYTES {
+        if data.len() > self.limit {
             return Err(too_large());
         }
         Ok(Some((data, stat)))
@@ -768,7 +836,11 @@ impl Place {
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         // The system's usual mask applies to a new file.
-        let mode = Mode::from_raw_mode(if like.is_some() { 0o600 } else { 0o666 });
+        let mode = Mode::from_raw_mode(match (&like, self.executable) {
+            (Some(_), _) => 0o600,
+            (None, true) => 0o777,
+            (None, false) => 0o666,
+        });
         let mut file =
             File::from(openat(&self.folder, spare, flags, mode).map_err(Fault::from_errno)?);
         let failed = |_| Fault::new("io_error", "The new version could not be written.");
@@ -866,8 +938,34 @@ fn has_attributes(fd: impl AsFd) -> Outcome<bool> {
     }
 }
 
-pub fn difference(before: &str, after: &str) -> Diff {
-    compare(before, after, DIFF_LINES, DIFF_BYTES)
+/// The difference between two texts, or the plain facts about other files.
+fn describe(
+    before: &[u8],
+    after: &[u8],
+    executable: bool,
+    max_lines: usize,
+    max_bytes: usize,
+) -> Diff {
+    let text = |data| {
+        std::str::from_utf8(data)
+            .ok()
+            .filter(|text| !text.contains('\0'))
+    };
+    let mut diff = match (text(before), text(after)) {
+        (Some(before), Some(after)) => compare(before, after, max_lines, max_bytes),
+        _ => {
+            let facts = |data: &[u8]| format!("{} bytes, SHA-256 {}", data.len(), digest(data));
+            Diff {
+                text: format!("Not a text file.\n-{}\n+{}\n", facts(before), facts(after)),
+                cut: false,
+            }
+        }
+    };
+    if executable {
+        diff.text
+            .insert_str(0, "The new file can be run as a program.\n");
+    }
+    diff
 }
 
 /// The lines that differ, with three lines around them.
@@ -927,6 +1025,8 @@ mod tests {
             folder: File::open(&folder).unwrap().into(),
             name: "file".into(),
             path: "file".into(),
+            limit: MAX_BYTES,
+            executable: false,
         };
         test(&place, &folder);
         let left: Vec<_> = fs::read_dir(&folder)

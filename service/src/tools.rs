@@ -1,4 +1,4 @@
-//! The six read-only tools, and the catalog of all thirteen.
+//! The six read-only tools, and the catalog of all sixteen.
 
 use std::time::{Duration, Instant};
 
@@ -104,7 +104,7 @@ pub fn catalog() -> Value {
                 "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 5, "description": "Wait up to this long for a full page or the end. Default 0."}}),
             json!(["command"]), true),
         command("start_command", "Run an approved program",
-            "Run a program the device owner approved, in a sandbox. It sees the granted folder at /work, read-only, plus /usr and an empty /tmp. No network, no other processes, no changes to the device. There is no shell unless the owner approved one: give each argument separately. Returns the first output; use read_output for the rest.",
+            "Run a program the device owner approved, in a sandbox. It sees the granted folder at /work, plus /usr and an empty /tmp. No network and no other processes. If the grant has a work area, programs can write in /work and later commands see it, but the real folder never changes; use save_result for a finished file. Without a work area, /work is read-only. There is no shell unless the owner approved one: give each argument separately. Returns the first output; use read_output for the rest.",
             json!({"grant": grant, "program": {"type": "string", "description": "A program listed for the grant, by name or full path."},
                 "arguments": {"type": "array", "items": {"type": "string"}, "description": "One item per argument."},
                 "folder": {"type": "string", "description": "Folder to start in, relative to the grant. Default is the grant itself."},
@@ -137,7 +137,22 @@ pub fn catalog() -> Value {
             json!({"grant": grant, "path": path, "text": {"type": "string"},
                 "sha256": {"type": "string", "description": "Needed to replace a file. Leave out to create one."},
                 "preview": {"type": "boolean", "description": "Only show the difference. Default false."}}),
-            json!(["grant", "path", "text"]), false)
+            json!(["grant", "path", "text"]), false),
+        command("clear_work_area", "Clear a work area",
+            "Delete everything commands wrote in a grant's work area and start again from the real folder. The real folder is not touched. Use it when results look outdated or the area is full.",
+            json!({"grant": grant}), json!(["grant"]), false),
+        command("list_results", "List what commands made",
+            "List one folder of a work area: files that commands made or changed, and names they deleted there. Files that did not change are not shown.",
+            json!({"grant": grant, "path": {"type": "string", "description": "Folder relative to the grant. Default is the grant itself."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "Default 200."}}),
+            json!(["grant"]), true),
+        command("save_result", "Save a file a command made",
+            "Copy one finished file from the work area to the real folder. This is a file change like any other: it may wait for the owner, and it can be undone. Needs write. To replace a file, send its sha256.",
+            json!({"grant": grant, "path": {"type": "string", "description": "The file in the work area, relative to the grant."},
+                "to": {"type": "string", "description": "Where to save it, relative to the grant. Default is the same path."},
+                "sha256": {"type": "string", "description": "Needed to replace a file. Leave out to create one."},
+                "preview": {"type": "boolean", "description": "Only show what would change. Default false."}}),
+            json!(["grant", "path"]), false)
     ])
 }
 
@@ -260,6 +275,7 @@ fn access_summary(policy: &Policy, now: i64) -> Value {
                 "allows": grant.capabilities.iter().map(|c| c.name()).collect::<Vec<_>>(),
                 "ends": grant.expires_at,
                 "programs": grant.programs,
+                "work_area": grant.build.is_some(),
                 "changes": grant.capabilities.contains(&Capability::Write).then(|| match grant.change_mode() {
                     ChangeMode::Review => "the owner reviews each change",
                     ChangeMode::Apply => "made at once, can be undone",
@@ -287,20 +303,20 @@ fn describe(stat: &Stat) -> Value {
     })
 }
 
-struct Entry {
-    name: String,
-    stat: Stat,
+pub(crate) struct Entry {
+    pub(crate) name: String,
+    pub(crate) stat: Stat,
 }
 
 #[derive(Default)]
-struct Folder {
-    entries: Vec<Entry>,
-    hidden: usize,
+pub(crate) struct Folder {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) hidden: usize,
     unreadable: usize,
     cut_short: bool,
 }
 
-fn folder(scope: &Scope, path: &str) -> Outcome<Folder> {
+pub(crate) fn folder(scope: &Scope, path: &str) -> Outcome<Folder> {
     let fd = scope.open_dir(path)?;
     let mut found = Folder::default();
     let entries = Dir::read_from(&fd).map_err(Fault::from_errno)?;

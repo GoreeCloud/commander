@@ -1,13 +1,13 @@
 # Competitive objectives
 
-Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T13:04:48+00:00
+Internal revision rev.4 · Document edition 0.1.0 · Last edited 2026-12-23T17:27:58+00:00
 
 Commander is meant to replace Remote Desktop Commander. It does not match it yet.
 
 | Need | Remote Desktop Commander | Commander today | Goal |
 | --- | --- | --- | --- |
 | List, read and search files | Yes | Yes, inside grants | Keep |
-| Run commands and read their output | Yes | Partly: approved programs, read-only, in a sandbox | Yes, including builds |
+| Run commands and read their output | Yes | Yes, for approved programs in a sandbox, including builds without network access | Keep |
 | Edit and create files | Yes | Yes, with review and undo | Keep |
 | Create folders, move and remove files | Yes | No | Yes, with undo |
 | Remote connection | Yes, through its maker's service | No | Yes, self-hosted and private |
