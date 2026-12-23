@@ -675,6 +675,12 @@ fn private_file(path: &Path, new: bool) -> std::io::Result<File> {
     options.open(path)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    BeforeSwap,
+    BeforeSwapBack,
+}
+
 /// One file name inside an open folder of the grant.
 #[derive(Debug)]
 struct Place {
@@ -730,6 +736,17 @@ impl Place {
     /// Replace the version named by `expected` with `data`. No `expected`
     /// means the file must not exist yet. No `data` removes it.
     fn put(&self, expected: Option<&str>, data: Option<&[u8]>) -> Outcome<()> {
+        self.put_watched(expected, data, &mut |_| {})
+    }
+
+    /// `at` is called where another program could step in, so that the tests
+    /// can do exactly that.
+    fn put_watched(
+        &self,
+        expected: Option<&str>,
+        data: Option<&[u8]>,
+        at: &mut dyn FnMut(Moment),
+    ) -> Outcome<()> {
         let found = self.read(&self.name)?;
         if found.as_ref().map(|(data, _)| digest(data)).as_deref() != expected {
             return Err(conflict());
@@ -738,8 +755,8 @@ impl Place {
         let done = match data {
             Some(data) => self
                 .write_spare(&spare, data, found.map(|(_, stat)| stat))
-                .and_then(|()| self.swap_in(&spare, expected, data)),
-            None => self.take_out(&spare, expected),
+                .and_then(|()| self.swap_in(&spare, expected, data, at)),
+            None => self.take_out(&spare, expected, at),
         };
         // Whatever is under the spare name now is not wanted by anyone.
         let _ = unlinkat(&self.folder, &spare, AtFlags::empty());
@@ -763,7 +780,14 @@ impl Place {
         file.sync_all().map_err(failed)
     }
 
-    fn swap_in(&self, spare: &str, expected: Option<&str>, data: &[u8]) -> Outcome<()> {
+    fn swap_in(
+        &self,
+        spare: &str,
+        expected: Option<&str>,
+        data: &[u8],
+        at: &mut dyn FnMut(Moment),
+    ) -> Outcome<()> {
+        at(Moment::BeforeSwap);
         let Some(expected) = expected else {
             return match self.rename(spare, &self.name, RenameFlags::NOREPLACE) {
                 Err(Errno::EXIST) => Err(conflict()),
@@ -783,6 +807,7 @@ impl Place {
         }
         // Another program got in between. Give it its version back. If it
         // wrote yet again meanwhile, that newest version must stay in place.
+        at(Moment::BeforeSwapBack);
         swap().map_err(rename_fault)?;
         if !self.is_version(spare, &digest(data)) {
             swap().map_err(rename_fault)?;
@@ -790,7 +815,13 @@ impl Place {
         Err(conflict())
     }
 
-    fn take_out(&self, spare: &str, expected: Option<&str>) -> Outcome<()> {
+    fn take_out(
+        &self,
+        spare: &str,
+        expected: Option<&str>,
+        at: &mut dyn FnMut(Moment),
+    ) -> Outcome<()> {
+        at(Moment::BeforeSwap);
         self.rename(&self.name, spare, RenameFlags::NOREPLACE)
             .map_err(rename_fault)?;
         if expected.is_some_and(|expected| self.is_version(spare, expected)) {
@@ -879,4 +910,109 @@ fn compare(before: &str, after: &str, max_lines: usize, max_bytes: usize) -> Dif
         }
     }
     diff
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    //! Another program steps in at the worst possible moment.
+
+    use super::*;
+
+    fn with_file(name: &str, test: impl Fn(&Place, &Path)) {
+        let folder = std::env::temp_dir().join(format!("gcm-{}-{name}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("file"), "old").unwrap();
+        let place = Place {
+            folder: File::open(&folder).unwrap().into(),
+            name: "file".into(),
+            path: "file".into(),
+        };
+        test(&place, &folder);
+        let left: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            left.iter().all(|name| name == "file"),
+            "left behind: {left:?}"
+        );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn replace(folder: &Path, text: &str) {
+        fs::write(folder.join("theirs"), text).unwrap();
+        fs::rename(folder.join("theirs"), folder.join("file")).unwrap();
+    }
+
+    fn read(folder: &Path) -> String {
+        fs::read_to_string(folder.join("file")).unwrap()
+    }
+
+    #[test]
+    fn a_change_just_before_the_swap_is_kept() {
+        with_file("swap", |place, folder| {
+            for step_in in [
+                |f: &Path| replace(f, "theirs"),
+                |f: &Path| fs::write(f.join("file"), "theirs").unwrap(),
+            ] {
+                fs::write(folder.join("file"), "old").unwrap();
+                let done = place.put_watched(Some(&digest(b"old")), Some(b"ours"), &mut |moment| {
+                    if moment == Moment::BeforeSwap {
+                        step_in(folder);
+                    }
+                });
+                assert_eq!(done.unwrap_err().code, "changed_meanwhile");
+                assert_eq!(read(folder), "theirs");
+            }
+        });
+    }
+
+    #[test]
+    fn a_second_change_during_the_way_back_is_kept() {
+        with_file("back", |place, folder| {
+            let done =
+                place.put_watched(
+                    Some(&digest(b"old")),
+                    Some(b"ours"),
+                    &mut |moment| match moment {
+                        Moment::BeforeSwap => replace(folder, "theirs"),
+                        Moment::BeforeSwapBack => replace(folder, "theirs again"),
+                    },
+                );
+            assert_eq!(done.unwrap_err().code, "changed_meanwhile");
+            assert_eq!(read(folder), "theirs again");
+        });
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_that_just_appeared() {
+        with_file("create", |place, folder| {
+            fs::remove_file(folder.join("file")).unwrap();
+            let done = place.put_watched(None, Some(b"ours"), &mut |_| replace(folder, "theirs"));
+            assert_eq!(done.unwrap_err().code, "changed_meanwhile");
+            assert_eq!(read(folder), "theirs");
+        });
+    }
+
+    #[test]
+    fn removing_a_file_spares_one_that_just_changed() {
+        with_file("remove", |place, folder| {
+            let done = place.put_watched(Some(&digest(b"old")), None, &mut |_| {
+                replace(folder, "theirs")
+            });
+            assert_eq!(done.unwrap_err().code, "changed_meanwhile");
+            assert_eq!(read(folder), "theirs");
+        });
+    }
+
+    #[test]
+    fn a_file_that_just_vanished_is_not_brought_back() {
+        with_file("vanish", |place, folder| {
+            let gone = |_| fs::remove_file(folder.join("file")).unwrap();
+            let done = place.put_watched(Some(&digest(b"old")), Some(b"ours"), &mut { gone });
+            assert_eq!(done.unwrap_err().code, "changed_meanwhile");
+            assert!(!folder.join("file").exists());
+        });
+    }
 }
