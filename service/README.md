@@ -1,8 +1,8 @@
 # Commander device core
 
-Internal revision rev.6 · Document edition 0.1.0 · Last edited 2026-12-23T18:21:04+00:00
+Internal revision rev.7 · Document edition 0.1.0 · Last edited 2026-12-23T19:02:56+00:00
 
-A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, with read-only access to its own source code.
+A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, where it may read, edit, create and move files in two project folders. It may not remove files or run programs there.
 
 ## What it does
 
