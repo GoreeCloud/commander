@@ -1,10 +1,10 @@
 # Roadmap
 
-Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-23T11:40:27+00:00
+Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T12:09:43+00:00
 
 | Step | Outcome | State |
 | --- | --- | --- |
-| 0. Foundation | Source ownership, license, icon, dependency review | In progress. Source is public under Apache-2.0. The icon still needs the founder's approval |
+| 0. Foundation | Source ownership, license, icon, dependency review | In progress. Source is public under Apache-2.0. The [icon](https://github.com/GoreeCloud/brand-assets/tree/main/products/commander) is approved, but the desktop app does not use it yet |
 | 1. Read | Scoped, read-only access to files and device status | Built and tested on made-up files. Not connected to anything |
 | 2. Run and edit | Sandboxed commands, then reviewed file changes | Not started |
 | 3. Connect | Private remote access for signed-in clients | Not started |
