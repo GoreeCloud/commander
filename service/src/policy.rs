@@ -14,6 +14,7 @@ use crate::fault::{Fault, Outcome};
 
 const MAX_POLICY_BYTES: u64 = 256 * 1024;
 const MAX_GRANTS: usize = 64;
+const MAX_PROGRAMS: usize = 32;
 /// No grant may outlive this, so a forgotten one always ends by itself.
 pub const MAX_GRANT_SECONDS: i64 = 90 * 86_400;
 
@@ -23,6 +24,7 @@ pub enum Capability {
     List,
     Read,
     Search,
+    Run,
 }
 
 impl Capability {
@@ -31,6 +33,7 @@ impl Capability {
             Self::List => "list",
             Self::Read => "read",
             Self::Search => "search",
+            Self::Run => "run",
         }
     }
 }
@@ -41,6 +44,9 @@ pub struct Grant {
     pub id: String,
     pub root: PathBuf,
     pub capabilities: Vec<Capability>,
+    /// Programs that `run` may start, as full paths under /usr.
+    #[serde(default)]
+    pub programs: Vec<String>,
     pub expires_at: String,
 }
 
@@ -191,6 +197,27 @@ impl Grant {
         }
         if self.capabilities.is_empty() {
             return Err(format!("grant {id} allows nothing."));
+        }
+        let runs = self.capabilities.contains(&Capability::Run);
+        if runs && !self.capabilities.contains(&Capability::Read) {
+            return Err(format!("grant {id} allows run, which also needs read."));
+        }
+        if runs == self.programs.is_empty() || self.programs.len() > MAX_PROGRAMS {
+            return Err(format!(
+                "grant {id} needs both run and 1 to {MAX_PROGRAMS} programs, or neither."
+            ));
+        }
+        for program in &self.programs {
+            let plain = program.strip_prefix("/usr/").is_some_and(|rest| {
+                rest.split('/')
+                    .all(|part| !part.is_empty() && part != "." && part != "..")
+                    && !rest.contains('\0')
+            });
+            if !plain {
+                return Err(format!(
+                    "grant {id} needs programs as full paths under /usr."
+                ));
+            }
         }
         match clock::parse_utc(&self.expires_at) {
             None => Err(format!(

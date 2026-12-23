@@ -28,6 +28,23 @@ jobs:
         run: |
           rustup toolchain install 1.99.1 --profile minimal --component clippy,rustfmt
           rustup override set 1.99.1
+      - name: Set up the sandbox
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: 0.12.0
+          SHA256: 9760d007363e3abba7c747489910f9f82d9fca53ba3bd3282e396fa3c97a3314
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy meson ninja-build libcap-dev
+          curl -fsSLO "https://github.com/containers/bubblewrap/releases/download/v$VERSION/bubblewrap-$VERSION.tar.xz"
+          echo "$SHA256  bubblewrap-$VERSION.tar.xz" | sha256sum -c -
+          tar xf "bubblewrap-$VERSION.tar.xz"
+          meson setup build "bubblewrap-$VERSION" --prefix=/usr -Dman=disabled -Dtests=false
+          ninja -C build
+          sudo install -o root -g root -m 0755 build/bwrap /usr/bin/bwrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - name: Check formatting
         run: cargo fmt --check
       - name: Lint

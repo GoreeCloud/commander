@@ -4,16 +4,25 @@
 //! `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`, relative to a descriptor for
 //! the granted folder. There is no check-then-open step to race against.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::time::{Duration, Instant};
 
-use rustix::fs::{fstat, openat2, FileType, Mode, OFlags, ResolveFlags, Stat, CWD};
+use rustix::fs::{
+    fstat, openat2, statat, AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, Stat, CWD,
+};
 use rustix::io::Errno;
 
+use crate::commands::{join, Covered};
 use crate::fault::{Fault, Outcome};
 use crate::policy::Grant;
 
 const MAX_PATH_BYTES: usize = 4_096;
+const COVER_ENTRIES: usize = 500_000;
+const COVER_ITEMS: usize = 4_000;
+const COVER_TIME: Duration = Duration::from_secs(10);
 
 const SENSITIVE_NAMES: &[&str] = &[
     ".ssh",
@@ -128,14 +137,14 @@ impl Scope {
         })
     }
 
-    fn open_at(&self, clean: &str, flags: OFlags) -> Outcome<OwnedFd> {
+    fn open_at(&self, clean: impl AsRef<OsStr>, flags: OFlags) -> Outcome<OwnedFd> {
         let resolve =
             ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
         let mut tries = 0;
         loop {
             match openat2(
                 &self.root,
-                clean,
+                clean.as_ref(),
                 flags | OFlags::CLOEXEC,
                 Mode::empty(),
                 resolve,
@@ -153,8 +162,68 @@ impl Scope {
         fstat(&fd).map_err(Fault::from_errno)
     }
 
-    pub fn open_dir(&self, clean: &str) -> Outcome<OwnedFd> {
+    pub fn open_dir(&self, clean: impl AsRef<OsStr>) -> Outcome<OwnedFd> {
         self.open_at(clean, OFlags::RDONLY | OFlags::DIRECTORY)
+    }
+
+    /// Find everything below the grant that a sandboxed command must not see:
+    /// protected names, and sockets or pipes that lead out of the sandbox.
+    pub fn covered(&self) -> Outcome<Vec<Covered>> {
+        let limit = || {
+            Fault::new(
+                "too_large",
+                "That folder is too large to protect for a command.",
+            )
+        };
+        let began = Instant::now();
+        let mut found = Vec::new();
+        let mut entries = 0_usize;
+        let mut stack = vec![OsString::from(".")];
+        while let Some(path) = stack.pop() {
+            let fd = match self.open_dir(&path) {
+                Ok(fd) => fd,
+                Err(fault) if path == "." => return Err(fault),
+                // The command runs as the same account, so it cannot open
+                // this folder either. A folder that just vanished is fine.
+                Err(fault) if fault.code == "denied" || fault.code == "not_found" => continue,
+                Err(fault) => return Err(fault),
+            };
+            for entry in Dir::read_from(&fd).map_err(Fault::from_errno)? {
+                let entry = entry.map_err(Fault::from_errno)?;
+                let name = OsStr::from_bytes(entry.file_name().to_bytes());
+                if name == "." || name == ".." {
+                    continue;
+                }
+                entries += 1;
+                if entries > COVER_ENTRIES
+                    || found.len() > COVER_ITEMS
+                    || began.elapsed() > COVER_TIME
+                {
+                    return Err(limit());
+                }
+                let kind = match statat(&fd, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(stat) => FileType::from_raw_mode(stat.st_mode),
+                    Err(Errno::NOENT) => continue,
+                    Err(error) => return Err(Fault::from_errno(error)),
+                };
+                let hidden = self.hides(&name.to_string_lossy());
+                match kind {
+                    // A link only leads to what the sandbox shows anyway.
+                    FileType::Symlink => {}
+                    FileType::Directory if hidden => found.push(Covered {
+                        path: join(&path, name),
+                        folder: true,
+                    }),
+                    FileType::Directory => stack.push(join(&path, name)),
+                    FileType::RegularFile if !hidden => {}
+                    _ => found.push(Covered {
+                        path: join(&path, name),
+                        folder: false,
+                    }),
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// Read one regular file whole, or refuse it if it is larger than `limit`.

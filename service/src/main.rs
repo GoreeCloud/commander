@@ -14,7 +14,8 @@ Usage:
   gc-commander verify-receipts FILE                  Check that no receipt was changed
   gc-commander --version
 
-It reads only what the policy names, changes nothing and opens no network port.
+It reads only what the policy names, runs only programs the policy approves, and
+opens no network port.
 ";
 
 fn main() -> ExitCode {
@@ -80,6 +81,9 @@ fn check_policy(path: &Path) -> ExitCode {
                 grant.root.display(),
                 grant.expires_at
             ));
+            if !grant.programs.is_empty() {
+                text.push_str(&format!("\n  may run: {}", grant.programs.join(", ")));
+            }
         }
         text
     }))
