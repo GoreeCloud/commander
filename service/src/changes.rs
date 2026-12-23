@@ -6,6 +6,7 @@
 //! reversed and nothing is lost. A copy of the old version is kept, so every
 //! change can be undone.
 
+pub mod approval;
 mod arrange;
 
 use std::fs::{self, DirBuilder, File};
@@ -187,6 +188,9 @@ pub struct Record {
     /// Only matters for a new file. A replaced one keeps its permissions.
     #[serde(default)]
     pub executable: bool,
+    /// Makes the statement for an approval unlike any other.
+    #[serde(default)]
+    pub nonce: Option<String>,
     pub state: State,
 }
 
@@ -475,6 +479,7 @@ impl Changes {
             before_sha256,
             after_sha256: after.as_deref().map(digest),
             executable: draft.executable,
+            nonce: Some(fresh_nonce()?),
             state: if review {
                 State::Proposed
             } else {
@@ -826,6 +831,15 @@ pub fn parse_id(name: &str) -> Outcome<u64> {
     name.strip_prefix('e')
         .and_then(|number| number.parse().ok())
         .ok_or_else(|| Fault::new("not_found", "There is no such change."))
+}
+
+fn fresh_nonce() -> Outcome<String> {
+    let mut nonce = [0_u8; 16];
+    let filled = rustix::rand::getrandom(&mut nonce, rustix::rand::GetRandomFlags::empty());
+    if filled != Ok(nonce.len()) {
+        return Err(unavailable("the system gave no random number."));
+    }
+    Ok(hex(&nonce))
 }
 
 fn too_large() -> Fault {

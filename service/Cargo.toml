@@ -1,6 +1,6 @@
 [package]
 name = "gc-commander"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 rust-version = "1.87"
 license = "Apache-2.0"
@@ -16,7 +16,9 @@ name = "gc-commander"
 path = "src/main.rs"
 
 [dependencies]
-rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process"] }
+# Only checks signatures here. Commander holds no private key.
+ring = { version = "0.17.14", default-features = false }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process", "rand"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = { version = "0.10.9", default-features = false, features = ["std"] }

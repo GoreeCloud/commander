@@ -1,6 +1,6 @@
 # Commander device core
 
-Internal revision rev.9 · Document edition 0.1.0 · Last edited 2026-12-23T20:57:01+00:00
+Internal revision rev.10 · Document edition 0.1.0 · Last edited 2026-12-23T22:05:38+00:00
 
 A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, where it may read, edit, create and move files in two project folders. It may not remove files or run programs there.
 
@@ -124,6 +124,34 @@ Commands are read-only unless the grant has a `build` section. Then each one can
 - One command at a time can use a work area. It is stopped if the work area grows past its limit, or if the disk has less than 2 GB free. This is checked every five seconds, so a fast program can go somewhat over.
 - There is no network, so anything a build downloads must already be there.
 - Work areas are kept in the `--changes` folder. That folder must be on a disk that supports Linux overlays, such as ext4 or Btrfs.
+
+## Approving from your phone
+
+A change that waits for you can be approved on another device that holds its own key. This is the part on the computer with the files. The phone app for it is not built yet.
+
+You put the public key of the device in the policy. Nobody can add a key from outside:
+
+```json
+"approvers": [{"name": "phone", "key": "<PUBLIC KEY IN HEXADECIMAL>"}]
+```
+
+The device talks to `gc-commander serve --as approver`. That role has three tools and no others, and AI clients never see them:
+
+| Tool | What it does |
+| --- | --- |
+| `list_proposals` | Lists the changes that wait, in grants that are still open |
+| `read_proposal` | Returns the statement to sign, or the contents from before and after |
+| `decide_proposal` | Accepts a signed decision to apply the change or turn it down |
+
+**What the device signs** is a text with one fact on each line: the change, a random number, who asked and when, the grant, the action, the paths, and the SHA-256 of the contents before and after. Two lines follow, `decision:` and `until:`. Commander writes the same text from its own record and checks the signature against it.
+
+- An approval is good for exactly one change and one decision, and for five minutes at most. It cannot be used again, even after an undo.
+- Whoever carries the messages can hold them back, but cannot change what was approved. The device must check the contents against the SHA-256 in the statement before it shows them.
+- Every other rule still applies. A file that changed meanwhile, an ended grant or the emergency stop refuse an approval with a good signature.
+- The key is an ECDSA P-256 key, as Android exports it, and the signature uses SHA-256. [ring](https://github.com/briansmith/ring) checks it. Commander holds no private key.
+- Changes that were proposed before version 0.6.0 can only be decided on the computer itself.
+
+If you lose the device, take its key out of the policy. That works at once.
 
 ## Beside Remote Desktop Commander
 

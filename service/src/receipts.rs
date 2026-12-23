@@ -54,6 +54,22 @@ pub fn hex(bytes: &[u8]) -> String {
         })
 }
 
+/// The opposite of `hex`. Nothing for anything but pairs of lowercase digits.
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    let digit = |byte: &u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    };
+    let pairs = text.as_bytes().chunks(2);
+    pairs
+        .map(|pair| match pair {
+            [high, low] => Some(digit(high)? << 4 | digit(low)?),
+            _ => None,
+        })
+        .collect()
+}
+
 fn broken(why: &str) -> Fault {
     Fault::unavailable(format!("The receipt log {why}, so nothing is shared."))
 }

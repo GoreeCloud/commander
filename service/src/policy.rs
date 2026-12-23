@@ -16,6 +16,7 @@ use crate::fault::{Fault, Outcome};
 const MAX_POLICY_BYTES: u64 = 256 * 1024;
 const MAX_GRANTS: usize = 64;
 const MAX_PROGRAMS: usize = 32;
+const MAX_APPROVERS: usize = 8;
 /// No grant may outlive this, so a forgotten one always ends by itself.
 pub const MAX_GRANT_SECONDS: i64 = 90 * 86_400;
 
@@ -159,6 +160,17 @@ pub struct Policy {
     pub deny_names: Vec<String>,
     #[serde(default)]
     pub grants: Vec<Grant>,
+    /// Other devices of the owner that may decide on proposals.
+    #[serde(default)]
+    pub approvers: Vec<Approver>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approver {
+    pub name: String,
+    /// The device's public P-256 key, as Android exports it, in hexadecimal.
+    pub key: String,
 }
 
 impl Policy {
@@ -210,6 +222,26 @@ impl Policy {
         {
             return Err("each denied name must be one file or folder name.".into());
         }
+        if self.approvers.len() > MAX_APPROVERS {
+            return Err("the policy has too many approvers.".into());
+        }
+        for (index, approver) in self.approvers.iter().enumerate() {
+            if !good_id(&approver.name) {
+                return Err(
+                    "approver names use 1 to 32 lowercase letters, digits or hyphens.".into(),
+                );
+            }
+            if crate::changes::approval::point(&approver.key).is_none() {
+                return Err(format!("approver {} has no usable key.", approver.name));
+            }
+            let earlier = self.approvers.iter().take(index);
+            if earlier
+                .into_iter()
+                .any(|other| other.name == approver.name || other.key == approver.key)
+            {
+                return Err(format!("approver {} is listed twice.", approver.name));
+            }
+        }
         for (index, grant) in self.grants.iter().enumerate() {
             grant.validate(now)?;
             if self
@@ -254,6 +286,13 @@ impl Policy {
     }
 }
 
+fn good_id(id: &str) -> bool {
+    (1..=32).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 impl Grant {
     pub fn change_mode(&self) -> ChangeMode {
         self.changes.unwrap_or(ChangeMode::Review)
@@ -264,12 +303,7 @@ impl Grant {
     }
 
     fn validate(&self, now: i64) -> Result<(), String> {
-        let id_ok = (1..=32).contains(&self.id.len())
-            && self
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        if !id_ok {
+        if !good_id(&self.id) {
             return Err("grant ids use 1 to 32 lowercase letters, digits or hyphens.".into());
         }
         let id = &self.id;
