@@ -682,10 +682,15 @@ fn speaks_the_stateless_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, gc_commander::tools::NAMES);
-    assert!(tools
+    let mut expected = gc_commander::tools::NAMES.to_vec();
+    expected.extend(gc_commander::commands::NAMES);
+    assert_eq!(names, expected);
+    let writes: Vec<_> = tools
         .iter()
-        .all(|tool| tool["annotations"]["readOnlyHint"] == true));
+        .filter(|tool| tool["annotations"]["readOnlyHint"] != true)
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(writes, ["start_command", "stop_command"]);
 }
 
 #[test]
