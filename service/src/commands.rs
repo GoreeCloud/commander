@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -23,8 +23,9 @@ use serde_json::{json, Value};
 use crate::access::Scope;
 use crate::clock;
 use crate::fault::{Fault, Outcome};
-use crate::policy::{Capability, Policy};
+use crate::policy::{Build, Capability, Grant, Policy};
 use crate::receipts::{Entry, Receipts};
+use crate::work::Area;
 
 const BWRAP: &str = "/usr/bin/bwrap";
 const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
@@ -39,6 +40,7 @@ const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
 const MAX_SECONDS: u64 = 3_600;
 const MAX_WAIT: u64 = 5;
 const POLICY_CHECK: Duration = Duration::from_millis(500);
+const DISK_CHECK: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(40);
 
 pub const NAMES: [&str; 3] = ["read_output", "start_command", "stop_command"];
@@ -91,6 +93,7 @@ pub struct Prepared {
     launch: Vec<OsString>,
     seconds: u64,
     wait: Duration,
+    area: Option<Area>,
     /// What the receipt shows.
     pub target: String,
 }
@@ -145,6 +148,8 @@ impl Job {
 pub struct Commands {
     policy: PathBuf,
     receipts: Receipts,
+    /// Where work areas are kept.
+    state: Option<PathBuf>,
     jobs: BTreeMap<u64, Job>,
     next: u64,
     sandbox_checked: bool,
@@ -162,10 +167,11 @@ impl Drop for Commands {
 }
 
 impl Commands {
-    pub fn new(policy: PathBuf, receipts: Receipts) -> Self {
+    pub fn new(policy: PathBuf, receipts: Receipts, state: Option<PathBuf>) -> Self {
         Self {
             policy,
             receipts,
+            state,
             jobs: BTreeMap::new(),
             next: 1,
             sandbox_checked: false,
@@ -202,8 +208,27 @@ impl Commands {
         }
         self.check_sandbox()?;
 
-        let mut launch = limits(seconds);
-        launch.extend(sandbox(&grant.root, &scope, &folder)?);
+        let area = match &grant.build {
+            Some(_) => {
+                let area = Area::open(self.state.as_deref(), grant)?;
+                if area.is_full() {
+                    return Err(Fault::new(
+                        "work_area_full",
+                        "The work area or the disk is full. Clear the work area first.",
+                    ));
+                }
+                Some(area)
+            }
+            None => None,
+        };
+        let mut launch = limits(seconds, grant.build.as_ref());
+        launch.extend(sandbox(
+            grant,
+            &policy.deny_names,
+            &scope,
+            &folder,
+            area.as_ref(),
+        )?);
         launch.push("--".into());
         launch.push(program.into());
         launch.extend(a.arguments.iter().map(OsString::from));
@@ -213,6 +238,7 @@ impl Commands {
             launch,
             seconds,
             wait: Duration::from_secs(wait),
+            area,
             target: format!("{folder}: {program} {}", a.arguments.join(" ")),
         })
     }
@@ -255,6 +281,7 @@ impl Commands {
             shared: Arc::clone(&shared),
             stop: Arc::clone(&stop),
             deadline: Instant::now() + Duration::from_secs(prepared.seconds),
+            area: prepared.area,
             policy: self.policy.clone(),
             grant: prepared.grant.clone(),
             program: prepared.program,
@@ -395,7 +422,7 @@ impl Commands {
         if !recent_enough(&String::from_utf8_lossy(&version.stdout)) {
             return Err(refuse("Bubblewrap must be version 0.12.0 or newer."));
         }
-        let mut launch = limits(10);
+        let mut launch = limits(10, None);
         launch.extend(base_sandbox());
         launch.extend(["--", "/usr/bin/true"].map(OsString::from));
         let probe = launcher(&launch)
@@ -452,16 +479,17 @@ fn launcher(launch: &[OsString]) -> Command {
 }
 
 /// Limits for everything the command starts, enforced by the kernel.
-fn limits(seconds: u64) -> Vec<OsString> {
+fn limits(seconds: u64, build: Option<&Build>) -> Vec<OsString> {
+    let memory = format!("MemoryMax={}M", build.map_or(1_024, Build::memory_mb));
+    let tasks = if build.is_some() {
+        "TasksMax=512"
+    } else {
+        "TasksMax=128"
+    };
     let mut list: Vec<OsString> = ["--user", "--scope", "--quiet", "--collect"]
         .map(OsString::from)
         .into();
-    for limit in [
-        "MemoryMax=1G",
-        "MemorySwapMax=0",
-        "TasksMax=128",
-        "CPUWeight=20",
-    ] {
+    for limit in [memory.as_str(), "MemorySwapMax=0", tasks, "CPUWeight=20"] {
         list.extend(["-p".into(), limit.into()]);
     }
     // A second time limit that holds even if Commander itself is gone.
@@ -523,23 +551,51 @@ fn base_sandbox() -> Vec<OsString> {
     .into()
 }
 
-fn sandbox(root: &Path, scope: &Scope, folder: &str) -> Outcome<Vec<OsString>> {
+fn sandbox(
+    grant: &Grant,
+    hidden: &[String],
+    scope: &Scope,
+    folder: &str,
+    area: Option<&Area>,
+) -> Outcome<Vec<OsString>> {
     let mut list = base_sandbox();
-    list.extend(["--ro-bind".into(), root.into(), "/work".into()]);
-    for covered in scope.covered()? {
-        let mut place = OsString::from("/work/");
-        place.push(&covered.path);
-        if covered.folder {
-            list.extend([
-                "--tmpfs".into(),
-                place.clone(),
-                "--remount-ro".into(),
-                place,
-            ]);
-        } else {
-            list.extend(["--ro-bind".into(), "/dev/null".into(), place]);
+    let root = grant.root.as_os_str();
+    if let Some(build) = &grant.build {
+        let mut path = OsString::from("/usr/bin:/usr/sbin");
+        for tools in &build.tools {
+            let opened = Scope::at(tools, hidden)?;
+            let info = std::fs::symlink_metadata(tools)
+                .map_err(|_| Fault::unavailable("A tool folder is missing."))?;
+            let owners = [0, rustix::process::geteuid().as_raw()];
+            if !owners.contains(&info.uid()) || info.mode() & 0o002 != 0 {
+                return Err(Fault::denied("Another account could change a tool folder."));
+            }
+            list.extend(["--ro-bind".into(), tools.into(), tools.into()]);
+            cover(&mut list, tools.as_os_str(), &opened)?;
+            let mut longer = tools.join("bin").into_os_string();
+            longer.push(":");
+            longer.push(&path);
+            path = longer;
+        }
+        list.extend(["--setenv".into(), "PATH".into(), path]);
+        for (name, value) in &build.environment {
+            list.extend(["--setenv".into(), name.into(), value.into()]);
         }
     }
+    match area {
+        Some(area) => {
+            let (upper, scratch) = area.layers()?;
+            list.extend(["--overlay-src".into(), root.into()]);
+            list.extend([
+                "--overlay".into(),
+                upper.into(),
+                scratch.into(),
+                "/work".into(),
+            ]);
+        }
+        None => list.extend(["--ro-bind".into(), root.into(), "/work".into()]),
+    }
+    cover(&mut list, OsStr::new("/work"), scope)?;
     let start = if folder == "." {
         "/work".to_owned()
     } else {
@@ -554,7 +610,22 @@ fn sandbox(root: &Path, scope: &Scope, folder: &str) -> Outcome<Vec<OsString>> {
     Ok(list)
 }
 
+/// Hide what `scope` must not show, where the sandbox shows it at `place`.
+fn cover(list: &mut Vec<OsString>, place: &OsStr, scope: &Scope) -> Outcome<()> {
+    for covered in scope.covered()? {
+        let path = join(place, &covered.path);
+        if covered.folder {
+            list.extend(["--tmpfs".into(), path.clone(), "--remount-ro".into(), path]);
+        } else {
+            list.extend(["--ro-bind".into(), "/dev/null".into(), path]);
+        }
+    }
+    Ok(())
+}
+
 struct Watch {
+    /// Held until the command has ended, so no other one uses it.
+    area: Option<Area>,
     child: Child,
     collector: JoinHandle<()>,
     shared: Arc<Shared>,
@@ -571,6 +642,7 @@ struct Watch {
 impl Watch {
     fn run(mut self) {
         let mut checked = Instant::now();
+        let mut measured = Instant::now();
         let ending = loop {
             match self.child.try_wait() {
                 Ok(Some(status)) => {
@@ -594,6 +666,12 @@ impl Watch {
                 }
                 checked = Instant::now();
             }
+            if measured.elapsed() >= DISK_CHECK {
+                if self.area.as_ref().is_some_and(Area::is_full) {
+                    break self.kill("disk_limit");
+                }
+                measured = Instant::now();
+            }
             std::thread::sleep(TICK);
         };
         // The pipe closes once every process in the sandbox is gone.
@@ -614,6 +692,8 @@ impl Watch {
             target: &self.name,
             outcome: &outcome,
         });
+        // Free the work area first: a client may use it as soon as it hears.
+        drop(self.area.take());
         self.shared.lock().ended = Some(ending);
         self.shared.changed.notify_all();
     }

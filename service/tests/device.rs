@@ -685,6 +685,7 @@ fn speaks_the_stateless_protocol() {
     let mut expected = gc_commander::tools::NAMES.to_vec();
     expected.extend(gc_commander::commands::NAMES);
     expected.extend(gc_commander::changes::NAMES);
+    expected.extend(gc_commander::work::NAMES);
     assert_eq!(names, expected);
     let writes: Vec<_> = tools
         .iter()
@@ -697,6 +698,8 @@ fn speaks_the_stateless_protocol() {
         "edit_file",
         "undo_change",
         "write_file",
+        "clear_work_area",
+        "save_result",
     ];
     assert_eq!(writes, expected);
 }

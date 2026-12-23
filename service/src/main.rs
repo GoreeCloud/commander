@@ -28,7 +28,7 @@ For the owner:
   gc-commander --version
 
 FILES means: --policy FILE --receipts FILE [--changes FOLDER]
-The changes folder keeps undo copies. File changes need it.
+The changes folder keeps undo copies and work areas. File changes and builds need it.
 
 Commander reads and changes only what the policy names, runs only programs the
 policy approves, and opens no network port.
@@ -169,6 +169,11 @@ fn check_policy(path: &Path) -> ExitCode {
             ));
             if !grant.programs.is_empty() {
                 text.push_str(&format!("\n  may run: {}", grant.programs.join(", ")));
+                text.push_str(if grant.build.is_some() {
+                    "\n  builds: may write in a private work area"
+                } else {
+                    "\n  builds: no, everything is read-only"
+                });
             }
             if grant.capabilities.contains(&Capability::Write) {
                 text.push_str(match grant.change_mode() {

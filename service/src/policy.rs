@@ -3,6 +3,7 @@
 //! The file is loaded for every call, so editing or deleting it takes effect
 //! on the next request without restarting anything.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -50,6 +51,79 @@ impl Capability {
     }
 }
 
+/// What a build may use beyond the granted folder and `/usr`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    /// Folders with compilers or libraries. Commands see them read-only.
+    #[serde(default)]
+    pub tools: Vec<PathBuf>,
+    #[serde(default)]
+    pub environment: BTreeMap<String, String>,
+    pub memory_mb: Option<u64>,
+    pub disk_mb: Option<u64>,
+}
+
+impl Build {
+    pub fn memory_mb(&self) -> u64 {
+        self.memory_mb.unwrap_or(2_048)
+    }
+
+    pub fn disk_bytes(&self) -> u64 {
+        self.disk_mb.unwrap_or(4_096).saturating_mul(1024 * 1024)
+    }
+
+    fn validate(&self, id: &str, root: &Path) -> Result<(), String> {
+        if self.tools.len() > 16 || self.environment.len() > 32 {
+            return Err(format!(
+                "grant {id} lists too many tool folders or settings."
+            ));
+        }
+        for tool in &self.tools {
+            let names: Option<Vec<&str>> = tool
+                .to_str()
+                .and_then(|path| Some(path.strip_prefix('/')?.split('/').collect()));
+            let plain = names.is_some_and(|names| {
+                names.len() >= 2
+                    && names.iter().all(|name| {
+                        !["", ".", ".."].contains(name) && !crate::access::is_sensitive(name)
+                    })
+                    && !["usr", "proc", "sys", "dev", "tmp", "work", "etc", "run"]
+                        .contains(&names[0])
+            });
+            if !plain {
+                return Err(format!(
+                    "grant {id} has a tool folder that cannot be shared."
+                ));
+            }
+            if tool.starts_with(root) || root.starts_with(tool) {
+                return Err(format!(
+                    "grant {id} has a tool folder that overlaps the granted folder."
+                ));
+            }
+        }
+        for (name, value) in &self.environment {
+            let good = name.len() <= 64
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && !["", "PATH", "HOME"].contains(&name.as_str());
+            if !good || value.len() > 1_024 || value.contains('\0') {
+                return Err(format!(
+                    "grant {id} has a build setting that is not allowed."
+                ));
+            }
+        }
+        if !(256..=65_536).contains(&self.memory_mb())
+            || !(64..=1_048_576).contains(&self.disk_mb.unwrap_or(4_096))
+        {
+            return Err(format!(
+                "grant {id} needs 256 to 65536 MB of memory and 64 to 1048576 MB of disk."
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
@@ -62,6 +136,9 @@ pub struct Grant {
     /// How `write` works. Without it, the owner reviews every change.
     #[serde(default)]
     pub changes: Option<ChangeMode>,
+    /// Gives `run` a private work area to write in, so programs can build.
+    #[serde(default)]
+    pub build: Option<Build>,
     pub expires_at: String,
 }
 
@@ -235,15 +312,27 @@ impl Grant {
                 "grant {id} says how to change files but does not allow write."
             ));
         }
+        if let Some(build) = &self.build {
+            if !runs {
+                return Err(format!("grant {id} sets up builds but does not allow run."));
+            }
+            build.validate(id, &self.root)?;
+        }
         for program in &self.programs {
-            let plain = program.strip_prefix("/usr/").is_some_and(|rest| {
-                rest.split('/')
-                    .all(|part| !part.is_empty() && part != "." && part != "..")
-                    && !rest.contains('\0')
+            let plain = program.starts_with('/')
+                && !program.contains('\0')
+                && program
+                    .split('/')
+                    .skip(1)
+                    .all(|part| !["", ".", ".."].contains(&part));
+            let tools = self.build.iter().flat_map(|build| &build.tools);
+            let place = tools.map(PathBuf::as_path).chain([Path::new("/usr")]);
+            let known = place.into_iter().any(|folder| {
+                Path::new(program).starts_with(folder) && Path::new(program) != folder
             });
-            if !plain {
+            if !plain || !known {
                 return Err(format!(
-                    "grant {id} needs programs as full paths under /usr."
+                    "grant {id} needs programs as full paths under /usr or a tool folder."
                 ));
             }
         }

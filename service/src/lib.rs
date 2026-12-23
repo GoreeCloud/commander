@@ -16,3 +16,4 @@ pub mod mcp;
 pub mod policy;
 pub mod receipts;
 pub mod tools;
+pub mod work;

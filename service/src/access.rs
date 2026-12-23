@@ -8,6 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use rustix::fs::{
@@ -84,9 +85,13 @@ pub struct Scope {
 
 impl Scope {
     pub fn open(grant: &Grant, extra: &[String]) -> Outcome<Self> {
+        Self::at(&grant.root, extra)
+    }
+
+    pub fn at(root: &Path, extra: &[String]) -> Outcome<Self> {
         let root = openat2(
             CWD,
-            &grant.root,
+            root,
             OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
             ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
@@ -224,6 +229,11 @@ impl Scope {
             }
         }
         Ok(found)
+    }
+
+    pub fn open_file(&self, clean: &str) -> Outcome<OwnedFd> {
+        require_file(&self.stat(clean)?)?;
+        self.open_at(clean, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY)
     }
 
     /// Read one regular file whole, or refuse it if it is larger than `limit`.
