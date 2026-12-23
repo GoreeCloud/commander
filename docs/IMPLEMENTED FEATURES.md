@@ -1,6 +1,6 @@
 # Implemented features
 
-Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-23T12:21:57+00:00
+Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T13:04:48+00:00
 
 Commander is a development preview. Nothing here is installed, released or connected to a real device. Linux is the only system tested.
 
@@ -9,6 +9,8 @@ Commander is a development preview. Nothing here is installed, released or conne
 - Six read-only tools over MCP standard input and output: access summary, device status, file details, folder listing, text reading and search.
 - Three tools to start, follow and stop programs that the owner approved. Each runs in a sandbox with read-only files, no network, memory and process limits, and a time limit.
 - Owner policy that denies by default, with separate list, read and search permissions, a required end date within 90 days, and an emergency stop. It is read again for every call.
+- Four tools to edit, create and list changes to text files, and to undo them. By default the owner approves each change. A version changed by another program is never overwritten.
+- `call`, which uses one tool from a command line. Clients that only have Remote Desktop Commander can use Commander through it.
 - Ending access also stops commands that are running.
 - Folder boundary enforced by the Linux kernel. Links are never followed.
 - Names that usually hold credentials are always hidden.

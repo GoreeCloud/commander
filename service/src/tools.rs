@@ -1,4 +1,4 @@
-//! The six read-only tools, and the catalog of all nine.
+//! The six read-only tools, and the catalog of all thirteen.
 
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::access::{kind_name, Scope};
 use crate::clock;
 use crate::fault::{Fault, Outcome};
-use crate::policy::{Capability, Policy};
+use crate::policy::{Capability, ChangeMode, Policy};
 use crate::receipts::hex;
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -114,7 +114,30 @@ pub fn catalog() -> Value {
         command("stop_command", "Stop a command",
             "Stop a command and everything it started.",
             json!({"command": {"type": "string", "description": "Command id from start_command."}}),
-            json!(["command"]), false)
+            json!(["command"]), false),
+        command("edit_file", "Edit a text file",
+            "Replace exact pieces of text in a file. Read the file first and send its sha256, so a version changed by anyone else is never overwritten. Shows the difference. Depending on the owner's choice the change is made at once or waits for the owner.",
+            json!({"grant": grant, "path": path,
+                "sha256": {"type": "string", "description": "The sha256 from read_file."},
+                "edits": {"type": "array", "minItems": 1, "maxItems": 50, "description": "Made in order. Each old text must be in the file exactly once.",
+                    "items": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                        "required": ["old", "new"], "additionalProperties": false}},
+                "preview": {"type": "boolean", "description": "Only show the difference. Default false."}}),
+            json!(["grant", "path", "sha256", "edits"]), false),
+        command("list_changes", "List recent changes",
+            "Show recent file changes and whether each is proposed, applied, undone, discarded or failed.",
+            json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Default 20."}}),
+            json!([]), true),
+        command("undo_change", "Undo a change",
+            "Put back the version from before a change. Refused if the file has changed again since.",
+            json!({"change": {"type": "string", "description": "Change id, such as e12."}}),
+            json!(["change"]), false),
+        command("write_file", "Create or replace a text file",
+            "Create a file in an existing folder, or replace a whole file. To replace one, read it first and send its sha256. Prefer edit_file for small changes.",
+            json!({"grant": grant, "path": path, "text": {"type": "string"},
+                "sha256": {"type": "string", "description": "Needed to replace a file. Leave out to create one."},
+                "preview": {"type": "boolean", "description": "Only show the difference. Default false."}}),
+            json!(["grant", "path", "text"]), false)
     ])
 }
 
@@ -237,6 +260,10 @@ fn access_summary(policy: &Policy, now: i64) -> Value {
                 "allows": grant.capabilities.iter().map(|c| c.name()).collect::<Vec<_>>(),
                 "ends": grant.expires_at,
                 "programs": grant.programs,
+                "changes": grant.capabilities.contains(&Capability::Write).then(|| match grant.change_mode() {
+                    ChangeMode::Review => "the owner reviews each change",
+                    ChangeMode::Apply => "made at once, can be undone",
+                }),
                 "active": !grant.expired(now)
             })
         })
@@ -245,7 +272,9 @@ fn access_summary(policy: &Policy, now: i64) -> Value {
         "device": policy.device_label,
         "device_status_shared": policy.allow_device_status,
         "grants": grants,
-        "can_change_anything": false
+        "can_change_anything": policy.grants.iter().any(|grant| {
+            !grant.expired(now) && grant.capabilities.contains(&Capability::Write)
+        })
     })
 }
 
