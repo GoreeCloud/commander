@@ -53,3 +53,5 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --locked --release
+      - name: Test the link to Mesh
+        run: python3 -I mesh/test_link.py target/release/gc-commander
