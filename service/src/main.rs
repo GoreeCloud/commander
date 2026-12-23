@@ -24,11 +24,11 @@ For the owner:
   gc-commander show FILES CHANGE                 Show one change, before and after
   gc-commander apply FILES CHANGE                Approve a proposed change
   gc-commander discard FILES CHANGE              Turn down a proposed change
-  gc-commander undo FILES CHANGE                 Put back the version from before
+  gc-commander undo FILES CHANGE                 Put things back as they were before
   gc-commander --version
 
 FILES means: --policy FILE --receipts FILE [--changes FOLDER]
-The changes folder keeps undo copies and work areas. File changes and builds need it.
+The changes folder keeps undo copies, removed items and work areas. File changes and builds need it.
 
 Commander reads and changes only what the policy names, runs only programs the
 policy approves, and opens no network port.
@@ -180,6 +180,11 @@ fn check_policy(path: &Path) -> ExitCode {
                     ChangeMode::Review => "\n  file changes: wait for you to approve them",
                     ChangeMode::Apply => "\n  file changes: made at once, can be undone",
                 });
+                text.push_str(if grant.capabilities.contains(&Capability::Remove) {
+                    "\n  removal: allowed, removed items are kept for undo"
+                } else {
+                    "\n  removal: no"
+                });
             }
         }
         text
@@ -251,17 +256,13 @@ fn list_changes(server: &Server) -> Outcome<String> {
     let lines: Vec<String> = records
         .iter()
         .map(|record| {
-            let kind = if record.before_sha256.is_some() {
-                "edit"
-            } else {
-                "create"
-            };
             format!(
-                "{}  {}  {}  {kind} {} in {}, asked by {}",
+                "{}  {}  {}  {} {} in {}, asked by {}",
                 record.name(),
                 record.time,
                 record.state.name(),
-                record.path,
+                record.kind_name(),
+                record.target(),
                 record.grant,
                 record.client
             )
@@ -274,7 +275,7 @@ fn show_change(server: &Server, id: &str) -> Outcome<String> {
     let (record, diff) = server.changes().show(changes::parse_id(id)?)?;
     Ok(plain(&format!(
         "{} in {}: {}\n{}",
-        record.path,
+        record.target(),
         record.grant,
         record.state.name(),
         diff.text.trim_end_matches('\n')

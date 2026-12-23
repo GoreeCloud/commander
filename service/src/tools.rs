@@ -1,4 +1,4 @@
-//! The six read-only tools, and the catalog of all sixteen.
+//! The six read-only tools, and the catalog of all nineteen.
 
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,8 @@ pub const NAMES: [&str; 6] = [
 pub fn catalog() -> Value {
     let grant = json!({"type": "string", "description": "Grant id from commander_access."});
     let path = json!({"type": "string", "description": "Path relative to the granted folder. Use . for the folder itself."});
+    let preview =
+        json!({"type": "boolean", "description": "Only show what would change. Default false."});
     let tool = |name: &str, title: &str, description: &str, properties: Value, required: Value| {
         json!({
             "name": name,
@@ -129,7 +131,7 @@ pub fn catalog() -> Value {
             json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Default 20."}}),
             json!([]), true),
         command("undo_change", "Undo a change",
-            "Put back the version from before a change. Refused if the file has changed again since.",
+            "Put back the version from before a change, move an item back, or bring back a removed one. Refused if that would overwrite something newer.",
             json!({"change": {"type": "string", "description": "Change id, such as e12."}}),
             json!(["change"]), false),
         command("write_file", "Create or replace a text file",
@@ -152,6 +154,20 @@ pub fn catalog() -> Value {
                 "to": {"type": "string", "description": "Where to save it, relative to the grant. Default is the same path."},
                 "sha256": {"type": "string", "description": "Needed to replace a file. Leave out to create one."},
                 "preview": {"type": "boolean", "description": "Only show what would change. Default false."}}),
+            json!(["grant", "path"]), false),
+        command("create_folder", "Create a folder",
+            "Create one folder inside an existing folder. Undoing it removes the folder if it is still empty.",
+            json!({"grant": grant, "path": path, "preview": preview}), json!(["grant", "path"]), false),
+        command("move_item", "Move or rename",
+            "Move or rename one file or folder inside a grant. The new path must be free: nothing is ever overwritten. Folders that hold protected files stay where they are.",
+            json!({"grant": grant, "path": path, "to": {"type": "string", "description": "The new path, relative to the grant, including the new name."},
+                "preview": preview}),
+            json!(["grant", "path", "to"]), false),
+        command("remove_item", "Remove a file or folder",
+            "Remove one file, or one folder with everything in it. Needs the remove permission. Call it with preview first: that shows what would go and gives the sha256 to send. The item is kept with the undo copies, so undo_change brings it back. Refused if anything in it changed since the preview.",
+            json!({"grant": grant, "path": path,
+                "sha256": {"type": "string", "description": "From the preview, or from read_file for a file. Needed unless preview is true."},
+                "preview": preview}),
             json!(["grant", "path"]), false)
     ])
 }

@@ -686,6 +686,7 @@ fn speaks_the_stateless_protocol() {
     expected.extend(gc_commander::commands::NAMES);
     expected.extend(gc_commander::changes::NAMES);
     expected.extend(gc_commander::work::NAMES);
+    expected.extend(gc_commander::changes::FOLDER_NAMES);
     assert_eq!(names, expected);
     let writes: Vec<_> = tools
         .iter()
@@ -700,6 +701,9 @@ fn speaks_the_stateless_protocol() {
         "write_file",
         "clear_work_area",
         "save_result",
+        "create_folder",
+        "move_item",
+        "remove_item",
     ];
     assert_eq!(writes, expected);
 }

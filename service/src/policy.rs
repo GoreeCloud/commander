@@ -27,6 +27,7 @@ pub enum Capability {
     Search,
     Run,
     Write,
+    Remove,
 }
 
 /// What happens when a client asks to change a file.
@@ -47,6 +48,7 @@ impl Capability {
             Self::Search => "search",
             Self::Run => "run",
             Self::Write => "write",
+            Self::Remove => "remove",
         }
     }
 }
@@ -306,6 +308,9 @@ impl Grant {
         let writes = self.capabilities.contains(&Capability::Write);
         if writes && !self.capabilities.contains(&Capability::Read) {
             return Err(format!("grant {id} allows write, which also needs read."));
+        }
+        if self.capabilities.contains(&Capability::Remove) && !writes {
+            return Err(format!("grant {id} allows remove, which also needs write."));
         }
         if self.changes.is_some() && !writes {
             return Err(format!(
