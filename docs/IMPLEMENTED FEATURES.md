@@ -1,8 +1,8 @@
 # Implemented features
 
-Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T13:04:48+00:00
+Internal revision rev.4 · Document edition 0.1.0 · Last edited 2026-12-23T13:34:34+00:00
 
-Commander is a development preview. Nothing here is installed, released or connected to a real device. Linux is the only system tested.
+Commander is a development preview with no release. The device core is on trial on one computer, with read-only access to its own source code. Linux is the only system tested.
 
 ## Device core (`service/`)
 

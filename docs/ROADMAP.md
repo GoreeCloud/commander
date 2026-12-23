@@ -1,11 +1,11 @@
 # Roadmap
 
-Internal revision rev.5 · Document edition 0.1.0 · Last edited 2026-12-23T13:04:48+00:00
+Internal revision rev.6 · Document edition 0.1.0 · Last edited 2026-12-23T13:34:34+00:00
 
 | Step | Outcome | State |
 | --- | --- | --- |
 | 0. Foundation | Source ownership, license, icon, dependency review | In progress. Source is public under Apache-2.0. The [icon](https://github.com/GoreeCloud/brand-assets/tree/main/products/commander) is approved, but the desktop app does not use it yet |
-| 1. Read | Scoped, read-only access to files and device status | Built and tested on made-up files. Not connected to anything |
+| 1. Read | Scoped, read-only access to files and device status | Built and tested. On trial with one real folder, read-only |
 | 2. Run and edit | Sandboxed commands, then reviewed file changes | Commands and editing are built and tested on made-up files. Builds are not started |
 | 3. Connect | Private remote access for signed-in clients | Not started |
 | 4. Side by side | Commander runs next to Remote Desktop Commander on one computer, and results are compared | Tried once with a made-up file: both edited it and nothing was lost. Real use is not started |
