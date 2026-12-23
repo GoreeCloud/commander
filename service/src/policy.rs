@@ -25,6 +25,17 @@ pub enum Capability {
     Read,
     Search,
     Run,
+    Write,
+}
+
+/// What happens when a client asks to change a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeMode {
+    /// Keep it as a proposal until the owner approves it.
+    Review,
+    /// Make it at once. It can still be undone.
+    Apply,
 }
 
 impl Capability {
@@ -34,6 +45,7 @@ impl Capability {
             Self::Read => "read",
             Self::Search => "search",
             Self::Run => "run",
+            Self::Write => "write",
         }
     }
 }
@@ -47,6 +59,9 @@ pub struct Grant {
     /// Programs that `run` may start, as full paths under /usr.
     #[serde(default)]
     pub programs: Vec<String>,
+    /// How `write` works. Without it, the owner reviews every change.
+    #[serde(default)]
+    pub changes: Option<ChangeMode>,
     pub expires_at: String,
 }
 
@@ -161,6 +176,10 @@ impl Policy {
 }
 
 impl Grant {
+    pub fn change_mode(&self) -> ChangeMode {
+        self.changes.unwrap_or(ChangeMode::Review)
+    }
+
     pub fn expired(&self, now: i64) -> bool {
         clock::parse_utc(&self.expires_at).is_none_or(|end| end <= now)
     }
@@ -205,6 +224,15 @@ impl Grant {
         if runs == self.programs.is_empty() || self.programs.len() > MAX_PROGRAMS {
             return Err(format!(
                 "grant {id} needs both run and 1 to {MAX_PROGRAMS} programs, or neither."
+            ));
+        }
+        let writes = self.capabilities.contains(&Capability::Write);
+        if writes && !self.capabilities.contains(&Capability::Read) {
+            return Err(format!("grant {id} allows write, which also needs read."));
+        }
+        if self.changes.is_some() && !writes {
+            return Err(format!(
+                "grant {id} says how to change files but does not allow write."
             ));
         }
         for program in &self.programs {

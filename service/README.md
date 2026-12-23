@@ -1,8 +1,8 @@
 # Commander device core
 
-Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-23T12:21:57+00:00
+Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T13:04:48+00:00
 
-A small program that lets an AI client read chosen folders, and run programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview: not installed anywhere, not released, and not connected to real devices.
+A small program that lets an AI client read chosen folders, change text files there, and run programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview: not installed anywhere, not released, and not connected to real devices.
 
 ## What it does
 
@@ -17,8 +17,12 @@ A small program that lets an AI client read chosen folders, and run programs you
 | `start_command` | Starts an approved program and returns its first output | `run` and `read` |
 | `read_output` | More output, and whether the program has ended | `run` and `read` |
 | `stop_command` | Stops a program and everything it started | nothing more |
+| `edit_file` | Replaces exact pieces of text and shows the difference | `write` and `read` |
+| `write_file` | Creates a text file, or replaces a whole one | `write` and `read` |
+| `undo_change` | Puts back the version from before a change | `write` and `read` |
+| `list_changes` | Recent changes and what became of them | `write` and `read` |
 
-It cannot change your files or manage other processes, and it opens no network port. The client starts it and talks to it over standard input and output.
+It cannot delete, move or rename your files, create folders or manage other processes, and it opens no network port. The client starts it and talks to it over standard input and output.
 
 ## The policy
 
@@ -44,11 +48,12 @@ It cannot change your files or manage other processes, and it opens no network p
 - The policy must belong to the account running Commander, and no other account may be able to write to it.
 - It is read again for every call. To stop all access at once, set `"disabled": true` or delete the file.
 - `run` needs a list of programs, each a full path under `/usr`. There is no shell unless you list one. Leave out `run` and `programs` to allow reading only.
+- `write` lets a client ask for changes. You approve each one, unless the grant also has `"changes": "apply"`.
 - An error anywhere in the policy means no access at all.
 
 ```console
 $ gc-commander check-policy policy.json
-$ gc-commander serve --policy policy.json --receipts receipts.jsonl
+$ gc-commander serve --policy policy.json --receipts receipts.jsonl --changes undo
 $ gc-commander verify-receipts receipts.jsonl
 ```
 
@@ -58,6 +63,42 @@ $ gc-commander verify-receipts receipts.jsonl
 - Names that usually hold credentials, such as `.ssh`, `.env`, `*.key` and `*.kdbx`, are always hidden. The policy can add names but cannot remove these.
 - Every call, allowed or refused, is written to the receipt log before the answer is sent. If the log cannot be written, nothing is shared.
 - Receipts hold the time, tool, grant, path and result. For a command they also hold its folder, program, arguments and how it ended. They never hold file contents, command output or search text.
+
+## How file changes work
+
+1. The client reads a file and gets its SHA-256.
+2. It sends the change with that SHA-256. If anyone changed the file since, the change is refused.
+3. Without `"changes": "apply"`, the change waits for you:
+
+```console
+$ gc-commander changes --policy policy.json --receipts receipts.jsonl --changes undo
+$ gc-commander show    --policy policy.json --receipts receipts.jsonl --changes undo e1
+$ gc-commander apply   --policy policy.json --receipts receipts.jsonl --changes undo e1
+```
+
+Use `discard` to turn a change down and `undo` to take one back. `show` always shows the whole change, and marks invisible characters.
+
+- The new version is swapped in as one step, then the old one is checked again. If another program got in between, its version goes back in place.
+- The `--changes` folder keeps a copy of each file before and after. Commander creates it, private to your account. The copies hold file contents, so protect that folder like the files themselves.
+- These cannot be changed: links, files with more than one name, special permissions or another owner, protected names, and names that make other programs run something, such as `.git`, `.bashrc` and `.config`.
+- A folder that holds the policy, the receipts, the undo copies or Commander itself cannot be changed at all.
+
+## Beside Remote Desktop Commander
+
+Both can run on the same computer and work on the same files. Commander notices when the other one changed a file and refuses to overwrite it. Remote Desktop Commander has no such check: if it saves a file it read before Commander's change, Commander's change is lost. Do not let both edit one file at the same moment. The `before` and `after` copies remain in the changes folder.
+
+A client that only has Remote Desktop Commander can use Commander through it, one tool at a time:
+
+```console
+$ gc-commander call --policy policy.json --receipts receipts.jsonl --changes undo commander_access
+$ gc-commander call --policy policy.json --receipts receipts.jsonl read_file '{"grant": "projects", "path": "README.md"}'
+$ gc-commander call --policy policy.json --receipts receipts.jsonl start_command '{"grant": "projects", "program": "git", "arguments": ["log", "-3"]}'
+```
+
+- The answer is one line of JSON. The exit code is 0 for an answer, 1 for a refusal and 64 for a mistake in the command.
+- Use `-` in place of the JSON to send it on standard input. That avoids trouble with quotation marks.
+- `start_command` waits for the program to end. Stopping `call` stops the program too, but leaves no receipt for how it ended.
+- This does not limit Remote Desktop Commander itself. A client with its shell can still reach everything your account can, including the policy and the `apply` command.
 
 ## How commands are contained
 
@@ -83,12 +124,14 @@ If Bubblewrap is older than 0.12.0, or any part of the sandbox or its limits is 
 - A command cannot use tools installed in your home folder, or keep any file it makes.
 - The client name in a receipt is what the client calls itself. Nothing verifies it.
 - Any program running as the same account can already read the same files. This limits the client, not the account.
-- The receipt log grows without limit for now.
+- The receipt log and the undo copies grow for now. Changes stop at 10,000 undo copies.
+- Only UTF-8 text files up to 2 MB can be changed. Storage that cannot swap two files in one step, such as some network folders, is refused.
+- Approved changes can still put harmful text in an ordinary script that you run later. Review changes to scripts with care.
 - Linux 5.6 or newer is required. Commands also need Bubblewrap 0.12.0, systemd with a user session, and user namespaces. Other systems are not supported.
 
 ## Protocol
 
-MCP 2026-07-28 (stateless), and the older `initialize` handshake for 2025-11-25 and 2025-06-18. The message layer is about 350 lines written here. The official Rust SDK, `rmcp`, also supports the new version, but it brings an async runtime that this program does not need while it only answers one client over standard input. Move to `rmcp` before adding any network transport.
+MCP 2026-07-28 (stateless), and the older `initialize` handshake for 2025-11-25 and 2025-06-18. The message layer is about 450 lines written here. The official Rust SDK, `rmcp`, also supports the new version, but it brings an async runtime that this program does not need while it only answers one client over standard input. Move to `rmcp` before adding any network transport.
 
 ## Build and test
 

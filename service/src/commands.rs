@@ -301,6 +301,17 @@ impl Commands {
         Ok(answer)
     }
 
+    /// Wait until a command has ended and return all of its output.
+    pub fn wait_for_end(&self, name: &str) -> Outcome<Value> {
+        let (id, _) = self.find(name)?;
+        loop {
+            let answer = self.report(id, 0, MAX_OUTPUT, Duration::from_secs(MAX_WAIT))?;
+            if answer.get("state").and_then(Value::as_str) != Some("running") {
+                return Ok(answer);
+            }
+        }
+    }
+
     fn find(&self, name: &str) -> Outcome<(u64, &Job)> {
         name.strip_prefix('c')
             .and_then(|number| number.parse().ok())
