@@ -9,6 +9,7 @@ pub mod access;
 pub mod clock;
 pub mod commands;
 pub mod fault;
+pub mod inherited;
 pub mod mcp;
 pub mod policy;
 pub mod receipts;

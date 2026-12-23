@@ -66,7 +66,7 @@ Each command runs in its own [Bubblewrap](https://github.com/containers/bubblewr
 | A command | Detail |
 | --- | --- |
 | Sees | The granted folder at `/work`, `/usr`, and an empty `/tmp` of 256 MB. The first two are read-only |
-| Does not see | Your home folder, other folders, other programs, your settings and environment, or any network |
+| Does not see | Your home folder, other folders, other programs, your settings and environment, files the client left open, or any network |
 | Cannot find | Protected names, sockets and pipes in the granted folder. They are covered before it starts |
 | Can use | 1 GB of memory, 128 processes, low processor priority and at most one hour. Four commands can run at once |
 | Ends when | It finishes, its time is up, the client stops it, you end access, or Commander closes. Everything it started ends too |

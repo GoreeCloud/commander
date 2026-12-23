@@ -42,7 +42,17 @@ impl Device {
         fs::write(base.join("shared/hello.txt"), "hello\n").unwrap();
         fs::write(base.join("shared/notes/plan.md"), "plan\n").unwrap();
         write_policy(&base, &default_policy(&base));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gc-commander"))
+        // The launcher leaves a private file and a folder open, as a careless
+        // client might. Neither may reach a command.
+        let mut child = Command::new("/usr/bin/bash")
+            .args([
+                "-c",
+                "exec 8<\"$1\" 9<\"$2\"; shift 2; exec \"$@\"",
+                "launcher",
+            ])
+            .arg(base.join("outside.txt"))
+            .arg(&base)
+            .arg(env!("CARGO_BIN_EXE_gc-commander"))
             .arg("serve")
             .arg("--policy")
             .arg(base.join("policy.json"))
@@ -158,6 +168,11 @@ fn write_policy(base: &std::path::Path, policy: &Value) {
     fs::rename(fresh, path).unwrap();
 }
 
+/// A sleep time that no other test run on this computer uses.
+fn mark(seconds: u32) -> String {
+    format!("{seconds}.{}", std::process::id())
+}
+
 /// Processes on the whole computer whose command line holds the marker.
 fn processes(marker: &str) -> usize {
     fs::read_dir("/proc")
@@ -268,9 +283,15 @@ fn sees_only_the_grant_and_system_programs() {
 #[test]
 fn starts_clean_without_secrets_privileges_or_open_files() {
     let mut device = Device::new();
-    let text = device.run("env; ls /proc/self/fd | wc -l; grep -E 'NoNewPrivs|CapEff' /proc/self/status; ls -d /proc/[0-9]* | wc -l; unshare -U true && echo NESTED")
+    let text = device.run("env; ls /proc/self/fd | wc -l; grep -E 'NoNewPrivs|CapEff' /proc/self/status; ls -d /proc/[0-9]* | wc -l; unshare -U true && echo NESTED; cat <&8; cat /proc/self/fd/9/outside.txt")
         ["text"].as_str().unwrap().to_owned();
-    for private in ["ENVIRONMENT-MARKER", "DBUS", "XDG", "NESTED"] {
+    for private in [
+        "ENVIRONMENT-MARKER",
+        "OUTSIDE-MARKER",
+        "DBUS",
+        "XDG",
+        "NESTED",
+    ] {
         assert!(!text.contains(private), "{text}");
     }
     assert!(
@@ -444,13 +465,13 @@ fn unsafe_command_policies_grant_nothing() {
 fn stopping_ends_everything_the_command_started() {
     let mut device = Device::new();
     let answer = device.start(
-        "sleep 7101 & (sleep 7101 &) ; setsid sleep 7101 & wait",
+        &"sleep N & (sleep N &) ; setsid sleep N & wait".replace('N', &mark(7101)),
         json!({"wait_seconds": 0, "seconds": 600}),
     );
-    wait_until("three sleepers", 15, || processes("7101") == 3);
+    wait_until("three sleepers", 15, || processes(&mark(7101)) == 3);
     let stopped = device.ok("stop_command", json!({"command": answer["command"]}));
     assert_eq!(stopped["state"], "stopped");
-    wait_until("no sleepers", 5, || processes("7101") == 0);
+    wait_until("no sleepers", 5, || processes(&mark(7101)) == 0);
     let again = device.ok("stop_command", json!({"command": answer["command"]}));
     assert_eq!(again["state"], "stopped");
 }
@@ -459,7 +480,7 @@ fn stopping_ends_everything_the_command_started() {
 fn the_time_limit_ends_a_command() {
     let mut device = Device::new();
     let answer = device.start(
-        "echo before; sleep 7202",
+        &format!("echo before; sleep {}", mark(7202)),
         json!({"wait_seconds": 0, "seconds": 2}),
     );
     let ended = device.wait_for_end(&answer["command"], 15);
@@ -467,18 +488,21 @@ fn the_time_limit_ends_a_command() {
         (&ended["state"], &ended["exit_code"]),
         (&json!("time_limit"), &Value::Null)
     );
-    assert_eq!(processes("7202"), 0);
+    assert_eq!(processes(&mark(7202)), 0);
 }
 
 #[test]
 fn ending_access_stops_running_commands() {
     let mut device = Device::new();
-    let answer = device.start("sleep 7303", json!({"wait_seconds": 0, "seconds": 600}));
-    wait_until("the sleeper", 15, || processes("7303") == 1);
+    let answer = device.start(
+        &format!("sleep {}", mark(7303)),
+        json!({"wait_seconds": 0, "seconds": 600}),
+    );
+    wait_until("the sleeper", 15, || processes(&mark(7303)) == 1);
     let mut policy = default_policy(&device.base);
     policy["disabled"] = json!(true);
     write_policy(&device.base, &policy);
-    wait_until("no sleeper", 10, || processes("7303") == 0);
+    wait_until("no sleeper", 10, || processes(&mark(7303)) == 0);
     device.refused(
         "read_output",
         json!({"command": answer["command"]}),
@@ -496,13 +520,16 @@ fn ending_access_stops_running_commands() {
 fn commands_end_when_commander_does() {
     for kill in [false, true] {
         let mut device = Device::new();
-        device.start("sleep 7404", json!({"wait_seconds": 0, "seconds": 600}));
-        wait_until("the sleeper", 15, || processes("7404") == 1);
+        device.start(
+            &format!("sleep {}", mark(7404)),
+            json!({"wait_seconds": 0, "seconds": 600}),
+        );
+        wait_until("the sleeper", 15, || processes(&mark(7404)) == 1);
         if kill {
             device.child.kill().unwrap();
         }
         drop(device);
-        wait_until("no sleeper", 10, || processes("7404") == 0);
+        wait_until("no sleeper", 10, || processes(&mark(7404)) == 0);
     }
 }
 
@@ -558,9 +585,9 @@ fn receipts_show_what_ran_and_how_it_ended() {
 fn nothing_starts_when_the_receipt_cannot_be_kept() {
     let mut device = Device::new();
     fs::create_dir(device.base.join("receipts.jsonl")).unwrap();
-    device.refused("start_command", json!({"grant": "shared", "program": "bash", "arguments": ["-c", "sleep 7505"], "wait_seconds": 0}), "unavailable");
+    device.refused("start_command", json!({"grant": "shared", "program": "bash", "arguments": ["-c", format!("sleep {}", mark(7505))], "wait_seconds": 0}), "unavailable");
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(processes("7505"), 0);
+    assert_eq!(processes(&mark(7505)), 0);
 }
 
 #[test]
