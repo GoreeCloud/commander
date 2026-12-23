@@ -1,6 +1,6 @@
 # Changes
 
-Internal revision rev.9 · Document edition 0.1.0 · Last edited 2026-12-23T19:02:56+00:00
+Internal revision rev.10 · Document edition 0.1.0 · Last edited 2026-12-23T19:40:54+00:00
 
 Nothing has been released.
 
@@ -10,6 +10,7 @@ Nothing has been released.
 - Added these six project documents.
 - Made the source public under Apache-2.0, with GitHub checks for the device core.
 - Began the first trial on a real folder, read-only. Listing, reading and searching matched the system's own answers for every file.
+- Tested reading through GoreeCloud Mesh over SSH, privately. No code changed in either project.
 - Widened the trial: Commander may now edit, create and move files in two real project folders, with undo. Its first real job was updating these documents.
 - Device core 0.5.0: added creating folders, moving and renaming, and removal with undo. Removal has its own permission, `remove`. A grant with `write` can now also create folders and move items. Versions before 0.5.0 cannot read the undo records that 0.5.0 makes.
 - Device core 0.4.0: approved commands can now build. They write in a private work area, may use tools from folders you name, and a finished file is saved with the same review and undo as any other change. Existing policies work as before and stay read-only.

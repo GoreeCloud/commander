@@ -1,6 +1,6 @@
 # Commander device core
 
-Internal revision rev.7 · Document edition 0.1.0 · Last edited 2026-12-23T19:02:56+00:00
+Internal revision rev.8 · Document edition 0.1.0 · Last edited 2026-12-23T19:40:54+00:00
 
 A small program that lets an AI client read chosen folders, change and organize files there, and run or build with programs you approved, on one Linux computer. It is the part of Commander meant to replace Remote Desktop Commander. It is a development preview with no release. The founder is trying it on one computer, where it may read, edit, create and move files in two project folders. It may not remove files or run programs there.
 
@@ -141,6 +141,22 @@ $ gc-commander call --policy policy.json --receipts receipts.jsonl start_command
 - Use `-` in place of the JSON to send it on standard input. That avoids trouble with quotation marks.
 - `start_command` waits for the program to end. Stopping `call` stops the program too, but leaves no receipt for how it ended.
 - This does not limit Remote Desktop Commander itself. A client with its shell can still reach everything your account can, including the policy and the `apply` command.
+
+## Reading through Mesh
+
+[GoreeCloud Mesh](https://github.com/GoreeCloud/mesh) can let an AI client on another device use Commander's reading tools. Commander needs no network code or open port for this: Mesh starts it over SSH. This was tested on one computer with a throwaway SSH server. It is not in use yet.
+
+1. **Give Mesh its own policy**, such as `mesh-policy.json`, with only `list`, `read` and `search`. Do not reuse a policy that allows changes.
+2. **Give Mesh its own key**, and let that key do one thing. In `authorized_keys` on the computer with the files, on one line:
+
+```text
+from="<MESH ADDRESS>",restrict,command="exec <PATH>/gc-commander serve --policy <PATH>/mesh-policy.json --receipts <PATH>/receipts.jsonl" ssh-ed25519 <KEY>
+```
+
+3. **Add a service to the Gateway** whose command is `ssh -T <HOST>`. In the SSH settings, pin the host key, turn off passwords and forwarding, and set `ServerAliveInterval`, so a sleeping computer is noticed.
+4. **Review the tools** with `mesh-gateway -review`, and permit only `commander_access`, `file_info`, `list_directory`, `read_file` and `search_files`.
+
+Do not add `--changes`. Without it, no tool can change a file, whatever the policy says. If someone takes over the Mesh server, they can read what the Mesh policy allows, and nothing more. To stop them, set `"disabled": true` in that policy or remove the key.
 
 ## How commands are contained
 
