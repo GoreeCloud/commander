@@ -1,11 +1,11 @@
 # Integrations
 
-Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-23T19:40:54+00:00
+Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T21:06:32+00:00
 
 | System | Role in Commander | State |
 | --- | --- | --- |
 | GoreeCloud UI | Look and accessibility of the desktop app | Not connected |
-| Mesh | Lets approved clients on other devices use Commander's tools | Reading was tested privately with the real Gateway. Not in use yet. See [Reading through Mesh](../service/README.md#reading-through-mesh) |
+| Mesh | Lets approved clients on other devices use Commander's tools | Reading is on trial between two computers, for one folder and one person. Nothing can be changed through it. See [Reading through Mesh](../service/README.md#reading-through-mesh) |
 | Identity | Signs in people and clients | Not connected. The device core trusts the account that starts it |
 | Open Sync | Carries preferences between devices, never policies, receipts or credentials | Not connected |
 | Wardveil | Security findings and release checks | Not connected |
