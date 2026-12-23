@@ -1,6 +1,6 @@
 # Changes
 
-Internal revision rev.12 · Document edition 0.1.0 · Last edited 2026-12-23T21:06:32+00:00
+Internal revision rev.13 · Document edition 0.1.0 · Last edited 2026-12-23T22:05:38+00:00
 
 Nothing has been released.
 
@@ -13,6 +13,7 @@ Nothing has been released.
 - Began the first trial of reading through GoreeCloud Mesh, between two computers and for one folder.
 - Added two small scripts and a test for reading through GoreeCloud Mesh. The computer with the files connects outward, so nothing has to reach in. This replaces the first design, which needed the opposite direction.
 - Widened the trial: Commander may now edit, create and move files in two real project folders, with undo. Its first real job was updating these documents.
+- Device core 0.6.0: a change that waits for the owner can be approved with a signature from the owner's own device, such as a phone. The phone app is not built yet. Versions before 0.6.0 cannot read the change records that 0.6.0 makes.
 - Device core 0.5.0: added creating folders, moving and renaming, and removal with undo. Removal has its own permission, `remove`. A grant with `write` can now also create folders and move items. Versions before 0.5.0 cannot read the undo records that 0.5.0 makes.
 - Device core 0.4.0: approved commands can now build. They write in a private work area, may use tools from folders you name, and a finished file is saved with the same review and undo as any other change. Existing policies work as before and stay read-only.
 - Device core 0.3.0: added file editing with owner review, a check against other programs' changes, and undo. Added `call`, so Commander can be used through Remote Desktop Commander. Existing policies work as before.

@@ -28,11 +28,15 @@ For the owner:
   gc-commander --version
 
 FILES means: --policy FILE --receipts FILE [--changes FOLDER]
+With --as approver, serve and call answer your own phone instead of an AI client.
+They then only list waiting changes and accept decisions signed on that phone.
 The changes folder keeps undo copies, removed items and work areas. File changes and builds need it.
 
 Commander reads and changes only what the policy names, runs only programs the
 policy approves, and opens no network port.
 ";
+
+const OPTIONS: [&str; 5] = ["--policy", "--receipts", "--changes", "--client", "--as"];
 
 fn main() -> ExitCode {
     if gc_commander::inherited::close_inherited_files().is_err() {
@@ -79,6 +83,11 @@ fn main() -> ExitCode {
         return usage("That command is not recognized, or lacks --policy and --receipts.");
     };
     let mut server = Server::new(policy, log, options.get("--changes").map(PathBuf::from));
+    match (options.get("--as").map(String::as_str), action.as_str()) {
+        (None, _) => {}
+        (Some("approver"), "serve" | "call") => server = server.for_approver(),
+        _ => return usage("--as approver only goes with serve and call."),
+    }
     let client = options.get("--client").map(String::as_str);
     match (action.as_str(), words.as_slice(), client) {
         ("serve", [], None) => serve(&mut server),
@@ -103,7 +112,7 @@ fn split_options(args: &[String]) -> Option<(BTreeMap<String, String>, &[String]
     let mut options = BTreeMap::new();
     let mut rest = args;
     while let [name, value, after @ ..] = rest {
-        if !["--policy", "--receipts", "--changes", "--client"].contains(&name.as_str()) {
+        if !OPTIONS.contains(&name.as_str()) {
             break;
         }
         if options.insert(name.clone(), value.clone()).is_some() {
@@ -111,9 +120,10 @@ fn split_options(args: &[String]) -> Option<(BTreeMap<String, String>, &[String]
         }
         rest = after;
     }
-    if rest.first().is_some_and(|word| {
-        ["--policy", "--receipts", "--changes", "--client"].contains(&word.as_str())
-    }) {
+    if rest
+        .first()
+        .is_some_and(|word| OPTIONS.contains(&word.as_str()))
+    {
         return None;
     }
     Some((options, rest))
@@ -156,6 +166,12 @@ fn check_policy(path: &Path) -> ExitCode {
         let mut text = format!("Policy for {} is valid.", policy.device_label);
         if policy.disabled {
             text.push_str("\nAll access is stopped.");
+        }
+        for approver in &policy.approvers {
+            text.push_str(&format!(
+                "\n{} may approve changes with its key.",
+                approver.name
+            ));
         }
         for grant in &policy.grants {
             let allows: Vec<_> = grant.capabilities.iter().map(|c| c.name()).collect();
@@ -205,7 +221,7 @@ fn serve(server: &mut Server) -> ExitCode {
 
 /// One tool, one answer, then exit. A program is followed to its end.
 fn call(server: &mut Server, client: &str, tool: &str, arguments: &str) -> ExitCode {
-    if !mcp::is_tool(tool) {
+    if !server.knows(tool) {
         return usage("There is no such tool.");
     }
     let mut text = arguments.to_owned();

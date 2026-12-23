@@ -29,7 +29,7 @@ use crate::fault::{Fault, Outcome};
 use crate::policy::{Capability, Policy};
 
 pub const NAMES: [&str; 3] = ["create_folder", "move_item", "remove_item"];
-const REMOVE: &[Capability] = &[Capability::Remove, Capability::Write, Capability::Read];
+pub(super) const REMOVE: &[Capability] = &[Capability::Remove, Capability::Write, Capability::Read];
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_LISTING: usize = 4 * 1024 * 1024;
