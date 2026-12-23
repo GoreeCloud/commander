@@ -1,0 +1,14 @@
+# Roadmap
+
+Internal revision rev.1 · Document edition 0.1.0 · Last edited 2026-12-23T10:31:01+00:00
+
+| Step | Outcome | State |
+| --- | --- | --- |
+| 0. Foundation | Source ownership, license, icon, dependency review | In progress. The icon and publication need the founder's approval |
+| 1. Read | Scoped, read-only access to files and device status | Built and tested on made-up files. Not connected to anything |
+| 2. Run and edit | Sandboxed commands, then reviewed file changes | Not started |
+| 3. Connect | Private remote access for signed-in clients | Not started |
+| 4. Side by side | Commander runs next to Remote Desktop Commander on one computer, and results are compared | Not started |
+| 5. Replace | Remote Desktop Commander is turned off, one computer at a time, with a way back | Not started |
+
+Remote Desktop Commander stays in charge until step 5 is accepted for each computer. Stable and Anchor also need all six platform systems, a vulnerability check of the exact release, signing, and recovery tests.

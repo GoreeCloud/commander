@@ -1,5 +1,9 @@
 # GoreeCloud Commander — native development foundation
 
+Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-23T10:31:01+00:00
+
+This repository has two separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped, read-only access to chosen folders, is in [service/](service/README.md). They are not connected yet. Project documents are in [docs/](docs/ROADMAP.md).
+
 Local-only Qt Quick inventory preview, no device control, networking, remote agent, persistent storage or integration claim. Qt 6.12.0 exact SDK, CMake, C++20. Build in a disposable directory with CMAKE_PREFIX_PATH pointing to the inspected Qt SDK. Run ctest --output-on-failure. Native smoke test uses offscreen software rendering; graphical/assistive technology qualification remains open. No third-party source or assets copied. Qt dependency/license redistribution qualification is pending; this is a private engineering candidate, not a release. The browser prototype remains an independent regression reference.
 
 AI Access Center: synthetic local consent rehearsal only, no MCP endpoint, network transport, credentials, real permission changes, or execution adapter.
