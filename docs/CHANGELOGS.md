@@ -1,11 +1,13 @@
 # Changes
 
-Internal revision rev.15 · Document edition 0.1.0 · Last edited 2026-12-25T11:00:00+00:00
+Internal revision rev.16 · Document edition 0.1.0 · Last edited 2026-12-25T16:20:00+00:00
 
 Nothing has been released.
 
 ## 2026-12-25
 
+- Added [run/](../run/README.md), a separate program that runs one exact command only after the owner approved it on a phone. It is tested with real commands in made-up folders, and not installed anywhere. The phone pages for it are not built yet.
+- Stopping a command in the sandbox can be tied to the grant it was started in.
 - Added [merge/](../merge/README.md), a separate program that merges a pull request on GitHub only after the owner approved exactly that version on a phone. It is tested against a made-up GitHub, and not installed anywhere. The phone screens for it are not built yet.
 - The device core's protocol, policy reading and signature check can now be used by that program. What the device core does has not changed.
 
