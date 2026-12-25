@@ -55,3 +55,15 @@ jobs:
         run: cargo build --locked --release
       - name: Test the link to Mesh
         run: python3 -I mesh/test_link.py target/release/gc-commander
+      - name: Check the formatting and quality of the merge program
+        working-directory: merge
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Test the merge program with a made-up GitHub
+        working-directory: merge
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: cargo test --locked

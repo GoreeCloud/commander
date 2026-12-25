@@ -1,8 +1,8 @@
 # GoreeCloud Commander — native development foundation
 
-Internal revision rev.3 · Document edition 0.1.0 · Last edited 2026-12-23T11:40:27+00:00
+Internal revision rev.4 · Document edition 0.1.0 · Last edited 2026-12-25T11:00:00+00:00
 
-This repository has two separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped, read-only access to chosen folders, is in [service/](service/README.md). They are not connected yet. Project documents are in [docs/](docs/ROADMAP.md).
+This repository has three separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped access to chosen folders, is in [service/](service/README.md). A small program that merges pull requests after the owner approves each one on a phone is in [merge/](merge/README.md). The desktop app is not connected to the others yet. Project documents are in [docs/](docs/ROADMAP.md).
 
 Everything here is a development preview for Linux. There is no release and nothing to install yet. GitHub checks the device core on every change; the desktop app is only checked by hand so far.
 

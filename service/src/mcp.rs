@@ -65,10 +65,6 @@ fn supported() -> Vec<&'static str> {
     std::iter::once(MODERN).chain(LEGACY).collect()
 }
 
-fn server_info() -> Value {
-    json!({"name": "gc-commander", "title": "GoreeCloud Commander", "version": env!("CARGO_PKG_VERSION")})
-}
-
 fn client_name(info: Option<&Value>) -> String {
     let name = info
         .and_then(|info| info.get("name"))
@@ -134,181 +130,12 @@ impl Server {
         }
     }
 
-    fn catalog(&self) -> Value {
-        match self.role {
-            Role::Client => tools::catalog(),
-            Role::Approver => approval::catalog(),
-        }
-    }
-
-    fn instructions(&self) -> &'static str {
-        match self.role {
-            Role::Client => INSTRUCTIONS,
-            Role::Approver => APPROVER_INSTRUCTIONS,
-        }
-    }
-
     pub fn changes(&self) -> &Changes {
         &self.changes
     }
 
     pub fn commands(&self) -> &Commands {
         &self.commands
-    }
-
-    /// Handle one message. Notifications and stray responses get no answer.
-    pub fn handle(&mut self, line: &[u8]) -> Option<Value> {
-        let Ok(message) = serde_json::from_slice::<Value>(line) else {
-            return Some(failure(None, RpcError::new(PARSE_ERROR, "Not valid JSON")));
-        };
-        let invalid = |text| Some(failure(None, RpcError::new(INVALID_REQUEST, text)));
-        let Some(message) = message.as_object() else {
-            return invalid("Send one request object per line");
-        };
-        if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-            return invalid("Not a JSON-RPC 2.0 message");
-        }
-        let Some(method) = message.get("method") else {
-            let is_response = message.contains_key("result") || message.contains_key("error");
-            return if is_response {
-                None
-            } else {
-                invalid("The request has no method")
-            };
-        };
-        let id = message.get("id")?;
-        if !(id.is_string() || id.is_i64() || id.is_u64()) {
-            return invalid("The request id must be text or a whole number");
-        }
-        let Some(method) = method.as_str() else {
-            return Some(failure(
-                Some(id),
-                RpcError::new(INVALID_REQUEST, "The method must be text"),
-            ));
-        };
-        let empty = Map::new();
-        let params = match message.get("params") {
-            None => &empty,
-            Some(Value::Object(params)) => params,
-            Some(_) => {
-                let error = RpcError::new(INVALID_PARAMS, "params must be an object");
-                return Some(failure(Some(id), error));
-            }
-        };
-        Some(match self.dispatch(method, params) {
-            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-            Err(error) => failure(Some(id), error),
-        })
-    }
-
-    fn dispatch(&mut self, method: &str, params: &Map<String, Value>) -> Result<Value, RpcError> {
-        let meta = params.get("_meta").and_then(Value::as_object);
-        if let Some(version) = meta.and_then(|meta| meta.get(META_VERSION)) {
-            let version = version.as_str().ok_or_else(|| {
-                RpcError::new(INVALID_PARAMS, "The protocol version must be text")
-            })?;
-            if version != MODERN {
-                let mut error = RpcError::new(UNSUPPORTED_VERSION, "Unsupported protocol version");
-                error.data = Some(json!({"supported": supported(), "requested": version}));
-                return Err(error);
-            }
-            if !meta
-                .and_then(|meta| meta.get(META_CAPABILITIES))
-                .is_some_and(Value::is_object)
-            {
-                return Err(RpcError::new(
-                    INVALID_PARAMS,
-                    "The request lacks client capabilities",
-                ));
-            }
-            let client = client_name(meta.and_then(|meta| meta.get(META_CLIENT)));
-            return self.modern(method, params, &client);
-        }
-        if method == "initialize" {
-            return self.initialize(params);
-        }
-        match self.legacy_client.clone() {
-            Some(client) => self.legacy(method, params, &client),
-            None => Err(RpcError::new(
-                INVALID_PARAMS,
-                "Each request needs a protocol version in _meta, or start with initialize",
-            )),
-        }
-    }
-
-    fn modern(
-        &mut self,
-        method: &str,
-        params: &Map<String, Value>,
-        client: &str,
-    ) -> Result<Value, RpcError> {
-        let mut result = match method {
-            "server/discover" => json!({
-                "supportedVersions": supported(),
-                "capabilities": {"tools": {}},
-                "instructions": self.instructions(),
-                "ttlMs": 3_600_000,
-                "cacheScope": "private"
-            }),
-            "tools/list" => json!({
-                "tools": self.catalog(),
-                "ttlMs": 3_600_000,
-                "cacheScope": "private"
-            }),
-            "tools/call" => self.call_tool(params, client)?,
-            _ => return Err(RpcError::new(UNKNOWN_METHOD, "Unknown method")),
-        };
-        result["resultType"] = json!("complete");
-        result["_meta"] = json!({META_SERVER: server_info()});
-        Ok(result)
-    }
-
-    fn initialize(&mut self, params: &Map<String, Value>) -> Result<Value, RpcError> {
-        let asked = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "initialize needs a protocol version"))?;
-        let version = LEGACY
-            .iter()
-            .find(|version| **version == asked)
-            .unwrap_or(&LEGACY[0]);
-        self.legacy_client = Some(client_name(params.get("clientInfo")));
-        Ok(json!({
-            "protocolVersion": version,
-            "capabilities": {"tools": {}},
-            "serverInfo": server_info(),
-            "instructions": self.instructions()
-        }))
-    }
-
-    fn legacy(
-        &mut self,
-        method: &str,
-        params: &Map<String, Value>,
-        client: &str,
-    ) -> Result<Value, RpcError> {
-        match method {
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": self.catalog()})),
-            "tools/call" => self.call_tool(params, client),
-            _ => Err(RpcError::new(UNKNOWN_METHOD, "Unknown method")),
-        }
-    }
-
-    fn call_tool(&mut self, params: &Map<String, Value>, client: &str) -> Result<Value, RpcError> {
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| self.knows(name))
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "Unknown tool"))?;
-        let none = json!({});
-        let arguments = params.get("arguments").unwrap_or(&none);
-        Ok(match self.run_tool(name, arguments, client) {
-            Ok(value) => tool_result(&value, false),
-            Err(Fault { code, message }) => {
-                tool_result(&json!({"error": code, "message": message}), true)
-            }
-        })
     }
 
     /// Run one tool: check it, write its receipt, and only then act.
@@ -466,6 +293,207 @@ impl Server {
     }
 }
 
+/// Something that answers MCP requests: a name, some tools and one way to run them.
+pub trait Speaker {
+    fn info(&self) -> Value;
+    fn instructions(&self) -> &'static str;
+    fn catalog(&self) -> Value;
+    fn knows(&self, tool: &str) -> bool;
+    fn run_tool(&mut self, name: &str, arguments: &Value, client: &str) -> Outcome<Value>;
+    /// Where the older handshake keeps the client's name for receipts.
+    fn older_client(&mut self) -> &mut Option<String>;
+}
+
+impl Speaker for Server {
+    fn info(&self) -> Value {
+        json!({"name": "gc-commander", "title": "GoreeCloud Commander", "version": env!("CARGO_PKG_VERSION")})
+    }
+    fn instructions(&self) -> &'static str {
+        match self.role {
+            Role::Client => INSTRUCTIONS,
+            Role::Approver => APPROVER_INSTRUCTIONS,
+        }
+    }
+    fn catalog(&self) -> Value {
+        match self.role {
+            Role::Client => tools::catalog(),
+            Role::Approver => approval::catalog(),
+        }
+    }
+    fn knows(&self, tool: &str) -> bool {
+        Server::knows(self, tool)
+    }
+    fn run_tool(&mut self, name: &str, arguments: &Value, client: &str) -> Outcome<Value> {
+        Server::run_tool(self, name, arguments, client)
+    }
+    fn older_client(&mut self) -> &mut Option<String> {
+        &mut self.legacy_client
+    }
+}
+
+/// Handle one message. Notifications and stray responses get no answer.
+pub fn handle<S: Speaker>(server: &mut S, line: &[u8]) -> Option<Value> {
+    let Ok(message) = serde_json::from_slice::<Value>(line) else {
+        return Some(failure(None, RpcError::new(PARSE_ERROR, "Not valid JSON")));
+    };
+    let invalid = |text| Some(failure(None, RpcError::new(INVALID_REQUEST, text)));
+    let Some(message) = message.as_object() else {
+        return invalid("Send one request object per line");
+    };
+    if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return invalid("Not a JSON-RPC 2.0 message");
+    }
+    let Some(method) = message.get("method") else {
+        let is_response = message.contains_key("result") || message.contains_key("error");
+        return if is_response {
+            None
+        } else {
+            invalid("The request has no method")
+        };
+    };
+    let id = message.get("id")?;
+    if !(id.is_string() || id.is_i64() || id.is_u64()) {
+        return invalid("The request id must be text or a whole number");
+    }
+    let Some(method) = method.as_str() else {
+        return Some(failure(
+            Some(id),
+            RpcError::new(INVALID_REQUEST, "The method must be text"),
+        ));
+    };
+    let empty = Map::new();
+    let params = match message.get("params") {
+        None => &empty,
+        Some(Value::Object(params)) => params,
+        Some(_) => {
+            let error = RpcError::new(INVALID_PARAMS, "params must be an object");
+            return Some(failure(Some(id), error));
+        }
+    };
+    Some(match dispatch(server, method, params) {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Err(error) => failure(Some(id), error),
+    })
+}
+
+fn dispatch<S: Speaker>(
+    server: &mut S,
+    method: &str,
+    params: &Map<String, Value>,
+) -> Result<Value, RpcError> {
+    let meta = params.get("_meta").and_then(Value::as_object);
+    if let Some(version) = meta.and_then(|meta| meta.get(META_VERSION)) {
+        let version = version
+            .as_str()
+            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "The protocol version must be text"))?;
+        if version != MODERN {
+            let mut error = RpcError::new(UNSUPPORTED_VERSION, "Unsupported protocol version");
+            error.data = Some(json!({"supported": supported(), "requested": version}));
+            return Err(error);
+        }
+        if !meta
+            .and_then(|meta| meta.get(META_CAPABILITIES))
+            .is_some_and(Value::is_object)
+        {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "The request lacks client capabilities",
+            ));
+        }
+        let client = client_name(meta.and_then(|meta| meta.get(META_CLIENT)));
+        return modern(server, method, params, &client);
+    }
+    if method == "initialize" {
+        return initialize(server, params);
+    }
+    match server.older_client().clone() {
+        Some(client) => legacy(server, method, params, &client),
+        None => Err(RpcError::new(
+            INVALID_PARAMS,
+            "Each request needs a protocol version in _meta, or start with initialize",
+        )),
+    }
+}
+
+fn modern<S: Speaker>(
+    server: &mut S,
+    method: &str,
+    params: &Map<String, Value>,
+    client: &str,
+) -> Result<Value, RpcError> {
+    let mut result = match method {
+        "server/discover" => json!({
+            "supportedVersions": supported(),
+            "capabilities": {"tools": {}},
+            "instructions": server.instructions(),
+            "ttlMs": 3_600_000,
+            "cacheScope": "private"
+        }),
+        "tools/list" => json!({
+            "tools": server.catalog(),
+            "ttlMs": 3_600_000,
+            "cacheScope": "private"
+        }),
+        "tools/call" => call_tool(server, params, client)?,
+        _ => return Err(RpcError::new(UNKNOWN_METHOD, "Unknown method")),
+    };
+    result["resultType"] = json!("complete");
+    result["_meta"] = json!({META_SERVER: server.info()});
+    Ok(result)
+}
+
+fn initialize<S: Speaker>(server: &mut S, params: &Map<String, Value>) -> Result<Value, RpcError> {
+    let asked = params
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .ok_or_else(|| RpcError::new(INVALID_PARAMS, "initialize needs a protocol version"))?;
+    let version = LEGACY
+        .iter()
+        .find(|version| **version == asked)
+        .unwrap_or(&LEGACY[0]);
+    *server.older_client() = Some(client_name(params.get("clientInfo")));
+    Ok(json!({
+        "protocolVersion": version,
+        "capabilities": {"tools": {}},
+        "serverInfo": server.info(),
+        "instructions": server.instructions()
+    }))
+}
+
+fn legacy<S: Speaker>(
+    server: &mut S,
+    method: &str,
+    params: &Map<String, Value>,
+    client: &str,
+) -> Result<Value, RpcError> {
+    match method {
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": server.catalog()})),
+        "tools/call" => call_tool(server, params, client),
+        _ => Err(RpcError::new(UNKNOWN_METHOD, "Unknown method")),
+    }
+}
+
+fn call_tool<S: Speaker>(
+    server: &mut S,
+    params: &Map<String, Value>,
+    client: &str,
+) -> Result<Value, RpcError> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|name| server.knows(name))
+        .ok_or_else(|| RpcError::new(INVALID_PARAMS, "Unknown tool"))?;
+    let none = json!({});
+    let arguments = params.get("arguments").unwrap_or(&none);
+    Ok(match server.run_tool(name, arguments, client) {
+        Ok(value) => tool_result(&value, false),
+        Err(Fault { code, message }) => {
+            tool_result(&json!({"error": code, "message": message}), true)
+        }
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Apply,
@@ -543,8 +571,8 @@ fn next_line(input: &mut impl BufRead) -> std::io::Result<Line> {
     }
 }
 
-pub fn serve(
-    server: &mut Server,
+pub fn serve<S: Speaker>(
+    server: &mut S,
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> std::io::Result<()> {
@@ -556,7 +584,7 @@ pub fn serve(
                 RpcError::new(INVALID_REQUEST, "The message is too long"),
             )),
             Line::Message(line) if line.iter().all(u8::is_ascii_whitespace) => None,
-            Line::Message(line) => server.handle(&line),
+            Line::Message(line) => handle(server, &line),
         };
         if let Some(answer) = answer {
             writeln!(output, "{answer}")?;
