@@ -1,8 +1,12 @@
 # Changes
 
-Internal revision rev.13 · Document edition 0.1.0 · Last edited 2026-12-23T22:05:38+00:00
+Internal revision rev.14 · Document edition 0.1.0 · Last edited 2026-12-24T19:00:00+00:00
 
 Nothing has been released.
+
+## 2026-12-24
+
+- The link to Mesh can also carry changes that wait for the owner's phone, over a second key with one door for asking and one for deciding. The reading link is unchanged. The device core did not change.
 
 ## 2026-12-23
 

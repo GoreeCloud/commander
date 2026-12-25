@@ -73,31 +73,36 @@ def signal_all(pids, what):
             pass
 
 
-def waiting():
+def waiting(at=door):
     """How many scripts are waiting behind this door."""
-    return sum(words[-3:-1] == [b"wait", str(door).encode()] and b"python" in words[0] for _, _, words in processes())
+    return sum(words[-3:-1] == [b"wait", str(at).encode()] and b"python" in words[0] for _, _, words in processes())
 
 
 class Session:
     """Speaks to Commander the way the Gateway does."""
 
-    def __init__(self):
-        self.p = subprocess.Popen([sys.executable, "-I", here / "door.py", "enter", door],
+    def __init__(self, at=door, grant="shared"):
+        self.grant = {"grant": grant} if grant else {}
+        self.p = subprocess.Popen([sys.executable, "-I", here / "door.py", "enter", at],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def ask(self, tool, **arguments):
+        answer = self.raw(tool, **arguments)
+        return answer["result"] if answer else None
+
+    def raw(self, tool, **arguments):
         meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                 "io.modelcontextprotocol/clientCapabilities": {},
                 "io.modelcontextprotocol/clientInfo": {"name": "link test", "version": "1"}}
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                   "params": {"name": tool, "arguments": {"grant": "shared", **arguments}, "_meta": meta}}
+                   "params": {"name": tool, "arguments": {**self.grant, **arguments}, "_meta": meta}}
         try:
             self.p.stdin.write(json.dumps(request) + "\n")
             self.p.stdin.flush()
         except BrokenPipeError:
             return None
         line = self.p.stdout.readline()
-        return json.loads(line)["result"] if line else None
+        return json.loads(line) if line else None
 
     def close(self):
         try:
@@ -227,8 +232,55 @@ StrictModes no
     print("ok: nothing is left behind when the connection ends")
 
 
+
+def changes():
+    """An AI asks behind one door. Only the owner's signature, behind the other, makes it happen."""
+    doors = base / "doors"
+    doors.mkdir(mode=0o700)
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "changes", "-f", base / "changes"], check=True)
+    with open(base / "authorized", "a") as out:
+        out.write(f'from="127.0.0.1",restrict,command="exec {here / "doors.sh"} {doors}" ' + (base / "changes.pub").read_text())
+    config = (base / "ssh.conf").read_text().replace(f"{base}/link", f"{base}/changes")
+    private(base / "changes.conf", config)
+    for words in ([], ["bash"], ["ask;id"], ["ask decide"], ["../home"], ["-s", "sftp"]):
+        flags, rest = (["-s"], words[1:]) if words[:1] == ["-s"] else ([], words)
+        answer = subprocess.run(["ssh", "-F", base / "changes.conf", *flags, "gateway", *rest], input="", capture_output=True, text=True, timeout=10)
+        assert answer.returncode and not answer.stdout, (words, answer)
+    print("ok: the key for changes opens two doors and nothing else")
+
+    openssl = lambda *words, data=b"": subprocess.run(["openssl", *words], input=data, capture_output=True, check=True).stdout
+    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(base / "phone"))
+    ends = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+    grant = {"id": "shared", "root": str(base / "shared"), "capabilities": ["list", "read", "write"], "expires_at": ends.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    private(base / "changes.json", json.dumps({"schema": 1, "device_label": "Test", "grants": [grant],
+            "approvers": [{"name": "phone", "key": openssl("pkey", "-in", str(base / "phone"), "-pubout", "-outform", "DER").hex()}]}))
+    for name in ("ask", "decide"):
+        running.append(subprocess.Popen(["/bin/bash", here / "link.sh", base / "changes.conf", "gateway", commander, base / "changes.json",
+                                         base / "changes.jsonl", base / "undo", name], start_new_session=True, stderr=subprocess.DEVNULL))
+    for name in ("ask", "decide"):
+        until(f"the {name} door opens", lambda: waiting(doors / f"{name}.sock") == 1 and (doors / f"{name}.sock").exists())
+    ask, decide = Session(doors / "ask.sock"), Session(doors / "decide.sock", None)
+    asked = text(ask.ask("write_file", path="new.txt", text="hello\n"))
+    assert asked["state"] == "proposed" and not (base / "shared/new.txt").exists(), asked
+    for tool in ("list_proposals", "read_proposal", "decide_proposal"):
+        assert ask.raw(tool, change=asked["change"])["error"]["message"] == "Unknown tool", tool
+    assert decide.raw("write_file", path="x", text="x")["error"]["message"] == "Unknown tool"
+    print("ok: a change that is asked for waits, and neither side can use the other's tools")
+    assert [p["change"] for p in text(decide.ask("list_proposals"))["proposals"]] == [asked["change"]]
+    statement = text(decide.ask("read_proposal", change=asked["change"]))["statement"]
+    lapses = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    signature = lambda decision: openssl("dgst", "-sha256", "-sign", str(base / "phone"), data=f"{statement}decision: {decision}\nuntil: {lapses}\n".encode()).hex()
+    wrong = decide.ask("decide_proposal", change=asked["change"], decision="apply", until=lapses, signature=signature("discard"))
+    assert wrong["isError"] and not (base / "shared/new.txt").exists(), wrong
+    good = decide.ask("decide_proposal", change=asked["change"], decision="apply", until=lapses, signature=signature("apply"))
+    assert not good["isError"] and (base / "shared/new.txt").read_text() == "hello\n", good
+    print("ok: only a signature for this change and this answer makes it happen")
+
+
 try:
     main()
+    stopping = False
+    changes()
     print("ALL LINK TESTS PASSED")
 finally:
     stopping = True

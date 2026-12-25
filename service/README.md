@@ -127,7 +127,7 @@ Commands are read-only unless the grant has a `build` section. Then each one can
 
 ## Approving from your phone
 
-A change that waits for you can be approved on another device that holds its own key. This is the part on the computer with the files. The phone app for it is not built yet.
+A change that waits for you can be approved on another device that holds its own key. This is the part on the computer with the files. The phone app for it is in development: [Mobile Commander](https://github.com/GoreeCloud/mobile-commander).
 
 You put the public key of the device in the policy. Nobody can add a key from outside:
 
@@ -186,6 +186,14 @@ from="<ADDRESS>",restrict,command="exec /usr/bin/python3 -I <PATH>/door.py wait 
 5. **Review the tools** with `mesh-gateway -review`, and permit only `commander_access`, `file_info`, `list_directory`, `read_file` and `search_files`.
 
 `link.sh` starts Commander without a folder for changes, so no tool can change a file, whatever the policy says. Someone who takes over the Gateway can read what the Mesh policy allows, and nothing more. Someone who takes the key can only wait behind the door. They could then answer Mesh with false contents, so protect the key like a password.
+
+**Changes that wait for your phone** use a second key and two more doors, so the reading link stays as it is. Give them their own policy, with `write` in a grant that reviews changes and the phone under `approvers`.
+
+- On the computer with the files, run `link.sh SSH_CONFIG HOST GC_COMMANDER POLICY RECEIPTS CHANGES ask` and the same with `decide`, as two user services with the same policy and folder for changes.
+- On the other computer, install [mesh/doors.sh](mesh/doors.sh) beside `door.py`. The key may run only `command="exec <PATH>/doors.sh <FOLDER>"`.
+- The Gateway enters `<FOLDER>/ask.sock`. The phone's hub enters `<FOLDER>/decide.sock`.
+
+Someone who takes over that computer can then ask for changes and hold messages back. They cannot approve anything, because the key for that is in the phone.
 
 To stop it, set `"disabled": true` in the Mesh policy, stop the user service, or remove the key. One Gateway session is served at a time. If the computer with the files sleeps, the Gateway gives up after 20 seconds, and the link comes back by itself.
 
