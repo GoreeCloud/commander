@@ -72,6 +72,8 @@ struct OutputArgs {
 #[serde(deny_unknown_fields)]
 struct StopArgs {
     command: String,
+    /// Optional. If given, the command must belong to this grant.
+    grant: Option<String>,
 }
 
 fn args<T: serde::de::DeserializeOwned>(value: &Value) -> Outcome<T> {
@@ -317,7 +319,10 @@ impl Commands {
 
     pub fn stop_command(&mut self, arguments: &Value) -> Outcome<Value> {
         let a: StopArgs = args(arguments)?;
-        let (id, _) = self.find(&a.command)?;
+        let (id, job) = self.find(&a.command)?;
+        if a.grant.is_some_and(|grant| grant != job.grant) {
+            return Err(Fault::new("not_found", "There is no such command."));
+        }
         if let Some(job) = self.jobs.get_mut(&id) {
             job.stop();
         }
