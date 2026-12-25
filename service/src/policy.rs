@@ -176,29 +176,7 @@ pub struct Approver {
 impl Policy {
     pub fn load(path: &Path, now: i64) -> Outcome<Self> {
         let refuse = |why: &str| Fault::denied(format!("No access: {why}"));
-        let fd = open(
-            path,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(|_| refuse("the policy file is missing or unreadable."))?;
-        let stat = fstat(&fd).map_err(|_| refuse("the policy file cannot be checked."))?;
-        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-            return Err(refuse("the policy is not a regular file."));
-        }
-        if stat.st_uid != rustix::process::geteuid().as_raw() || stat.st_mode & 0o022 != 0 {
-            return Err(refuse(
-                "the policy must belong to this account and be writable only by it.",
-            ));
-        }
-        let mut text = String::new();
-        std::fs::File::from(fd)
-            .take(MAX_POLICY_BYTES + 1)
-            .read_to_string(&mut text)
-            .map_err(|_| refuse("the policy is not readable text."))?;
-        if text.len() as u64 > MAX_POLICY_BYTES {
-            return Err(refuse("the policy file is too large."));
-        }
+        let text = policy_text(path)?;
         let policy: Self =
             serde_json::from_str(&text).map_err(|_| refuse("the policy file is not valid."))?;
         policy.validate(now).map_err(|why| refuse(&why))?;
@@ -222,26 +200,7 @@ impl Policy {
         {
             return Err("each denied name must be one file or folder name.".into());
         }
-        if self.approvers.len() > MAX_APPROVERS {
-            return Err("the policy has too many approvers.".into());
-        }
-        for (index, approver) in self.approvers.iter().enumerate() {
-            if !good_id(&approver.name) {
-                return Err(
-                    "approver names use 1 to 32 lowercase letters, digits or hyphens.".into(),
-                );
-            }
-            if crate::changes::approval::point(&approver.key).is_none() {
-                return Err(format!("approver {} has no usable key.", approver.name));
-            }
-            let earlier = self.approvers.iter().take(index);
-            if earlier
-                .into_iter()
-                .any(|other| other.name == approver.name || other.key == approver.key)
-            {
-                return Err(format!("approver {} is listed twice.", approver.name));
-            }
-        }
+        check_approvers(&self.approvers)?;
         for (index, grant) in self.grants.iter().enumerate() {
             grant.validate(now)?;
             if self
@@ -286,7 +245,58 @@ impl Policy {
     }
 }
 
-fn good_id(id: &str) -> bool {
+/// The text of a policy that only this account can change.
+pub fn policy_text(path: &Path) -> Outcome<String> {
+    let refuse = |why: &str| Fault::denied(format!("No access: {why}"));
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| refuse("the policy file is missing or unreadable."))?;
+    let stat = fstat(&fd).map_err(|_| refuse("the policy file cannot be checked."))?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        return Err(refuse("the policy is not a regular file."));
+    }
+    if stat.st_uid != rustix::process::geteuid().as_raw() || stat.st_mode & 0o022 != 0 {
+        return Err(refuse(
+            "the policy must belong to this account and be writable only by it.",
+        ));
+    }
+    let mut text = String::new();
+    std::fs::File::from(fd)
+        .take(MAX_POLICY_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| refuse("the policy is not readable text."))?;
+    if text.len() as u64 > MAX_POLICY_BYTES {
+        return Err(refuse("the policy file is too large."));
+    }
+    Ok(text)
+}
+
+pub fn check_approvers(approvers: &[Approver]) -> Result<(), String> {
+    if approvers.len() > MAX_APPROVERS {
+        return Err("the policy has too many approvers.".into());
+    }
+    for (index, approver) in approvers.iter().enumerate() {
+        if !good_id(&approver.name) {
+            return Err("approver names use 1 to 32 lowercase letters, digits or hyphens.".into());
+        }
+        if crate::changes::approval::point(&approver.key).is_none() {
+            return Err(format!("approver {} has no usable key.", approver.name));
+        }
+        let earlier = approvers.iter().take(index);
+        if earlier
+            .into_iter()
+            .any(|other| other.name == approver.name || other.key == approver.key)
+        {
+            return Err(format!("approver {} is listed twice.", approver.name));
+        }
+    }
+    Ok(())
+}
+
+pub fn good_id(id: &str) -> bool {
     (1..=32).contains(&id.len())
         && id
             .bytes()
