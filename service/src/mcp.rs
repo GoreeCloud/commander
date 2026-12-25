@@ -336,7 +336,12 @@ impl Server {
                 "decide_proposal" => {
                     let decided = self.changes.decide(&policy, arguments, now)?;
                     let (id, decision) = (decided.id, decided.decision.name());
-                    target = format!("e{id}: {decision}, signed by {}", decided.approver);
+                    let with = if decided.by_deny_key {
+                        " with its deny key"
+                    } else {
+                        ""
+                    };
+                    target = format!("e{id}: {decision}, signed by {}{with}", decided.approver);
                     return Ok(Next::Decide(decided));
                 }
                 "list_proposals" => Ready::Answer(self.changes.proposals(&policy, arguments, now)?),
