@@ -197,6 +197,13 @@ from="<ADDRESS>",restrict,command="exec /usr/bin/python3 -I <PATH>/door.py wait 
 
 Someone who takes over that computer can then ask for changes and hold messages back. They cannot approve anything, because the key for that is in the phone.
 
+**Commands** need no phone, because the [sandbox](#how-commands-are-contained) keeps them from changing the folder or using a network. Someone who takes over the Gateway can run the listed programs there and read what they can read, and nothing more.
+
+- Add a grant with `run` and the programs to the policy of the `ask` service. A `build` section lets tests and builds write in the work area. Leave out `write`, so that nothing can be saved from it.
+- In the Gateway, permit `read_output`, and put `start_command`, `stop_command` and `clear_work_area` under `changes`. Its grant names the Commander grants in `where`, so a client has to send `grant` with `stop_command` too.
+- Commands end when the link ends.
+- Git works only in a complete clone. In a linked worktree the history lies outside the granted folder.
+
 To stop it, set `"disabled": true` in the Mesh policy, stop the user service, or remove the key. One Gateway session is served at a time. If the computer with the files sleeps, the Gateway gives up after 20 seconds, and the link comes back by itself.
 
 ## How commands are contained

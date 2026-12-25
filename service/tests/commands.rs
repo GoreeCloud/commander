@@ -479,6 +479,20 @@ fn stopping_ends_everything_the_command_started() {
 }
 
 #[test]
+fn stopping_can_be_tied_to_one_grant() {
+    let mut device = Device::new();
+    let answer = device.start("sleep 60", json!({"wait_seconds": 0, "seconds": 600}));
+    let stop = |grant: &str| json!({"command": answer["command"], "grant": grant});
+    device.refused("stop_command", stop("other"), "not_found");
+    let still = device.ok("read_output", json!({"command": answer["command"]}));
+    assert_eq!(still["state"], "running");
+    assert_eq!(
+        device.ok("stop_command", stop("shared"))["state"],
+        "stopped"
+    );
+}
+
+#[test]
 fn the_time_limit_ends_a_command() {
     let mut device = Device::new();
     let answer = device.start(
