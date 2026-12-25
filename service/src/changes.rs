@@ -807,7 +807,7 @@ impl Changes {
 }
 
 /// The folder for undo copies and work areas, made private if it is new.
-pub(crate) fn private_folder(folder: Option<&Path>) -> Outcome<&Path> {
+pub fn private_folder(folder: Option<&Path>) -> Outcome<&Path> {
     let folder =
         folder.ok_or_else(|| unavailable("no folder was set for undo copies and work areas."))?;
     let made = DirBuilder::new().mode(0o700).create(folder);
@@ -833,7 +833,8 @@ pub fn parse_id(name: &str) -> Outcome<u64> {
         .ok_or_else(|| Fault::new("not_found", "There is no such change."))
 }
 
-fn fresh_nonce() -> Outcome<String> {
+/// A number nobody can guess, so two requests are never the same.
+pub fn fresh_nonce() -> Outcome<String> {
     let mut nonce = [0_u8; 16];
     let filled = rustix::rand::getrandom(&mut nonce, rustix::rand::GetRandomFlags::empty());
     if filled != Ok(nonce.len()) {
@@ -846,7 +847,7 @@ fn too_large() -> Fault {
     Fault::new("too_large", "That file is too large to change.")
 }
 
-pub(crate) fn private_file(path: &Path, new: bool) -> std::io::Result<File> {
+pub fn private_file(path: &Path, new: bool) -> std::io::Result<File> {
     let mut options = File::options();
     options
         .write(true)

@@ -1,8 +1,13 @@
 # Changes
 
-Internal revision rev.14 · Document edition 0.1.0 · Last edited 2026-12-24T19:00:00+00:00
+Internal revision rev.15 · Document edition 0.1.0 · Last edited 2026-12-25T11:00:00+00:00
 
 Nothing has been released.
+
+## 2026-12-25
+
+- Added [merge/](../merge/README.md), a separate program that merges a pull request on GitHub only after the owner approved exactly that version on a phone. It is tested against a made-up GitHub, and not installed anywhere. The phone screens for it are not built yet.
+- The device core's protocol, policy reading and signature check can now be used by that program. What the device core does has not changed.
 
 ## 2026-12-24
 

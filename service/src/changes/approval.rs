@@ -17,13 +17,13 @@ use super::{args, parse_id, Changes, Kind, Record, State, NEEDS};
 use crate::changes::arrange::REMOVE;
 use crate::clock;
 use crate::fault::{Fault, Outcome};
-use crate::policy::Policy;
+use crate::policy::{Approver, Policy};
 use crate::receipts::{hex, unhex};
 
 pub const NAMES: [&str; 3] = ["decide_proposal", "list_proposals", "read_proposal"];
 
 /// How long a signed decision may stay on its way.
-const MAX_LIFE: i64 = 300;
+pub const MAX_LIFE: i64 = 300;
 const MAX_LISTED: usize = 100;
 const PART_BYTES: usize = 256 * 1024;
 /// What comes before the point in every P-256 key as Android exports it.
@@ -67,15 +67,59 @@ impl Decision {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DecideArgs {
-    change: String,
-    decision: Decision,
+pub struct DecideArgs {
+    pub change: String,
+    pub decision: Decision,
     until: String,
     signature: String,
     /// Only for turning down: the device's second key, and the approver's
     /// signature that vouches for it.
-    deny_key: Option<String>,
+    pub deny_key: Option<String>,
     vouched: Option<String>,
+}
+
+impl DecideArgs {
+    /// Whose key signed this decision about exactly this statement.
+    pub fn approver<'a>(
+        &self,
+        approvers: &'a [Approver],
+        statement: &str,
+        now: i64,
+    ) -> Outcome<&'a Approver> {
+        let until = clock::parse_utc(&self.until)
+            .ok_or_else(|| Fault::invalid("until must look like 2026-12-31T00:00:00Z."))?;
+        if until <= now {
+            return Err(Fault::denied("That decision came too late. Decide again."));
+        }
+        if until.saturating_sub(now) > MAX_LIFE {
+            return Err(Fault::denied("That decision would stay open for too long."));
+        }
+        let signed = format!(
+            "{statement}decision: {}\nuntil: {}\n",
+            self.decision.name(),
+            self.until
+        );
+        let found = match (&self.deny_key, &self.vouched) {
+            (None, None) => approvers
+                .iter()
+                .find(|approver| signed_by(&approver.key, &signed, &self.signature)),
+            // A key that needs no fingerprint can never make a change happen.
+            (Some(key), Some(vouched))
+                if self.decision == Decision::Discard
+                    && signed_by(key, &signed, &self.signature) =>
+            {
+                approvers
+                    .iter()
+                    .find(|approver| signed_by(&approver.key, &vouch(key), vouched))
+            }
+            _ => None,
+        };
+        found.ok_or_else(|| {
+            Fault::denied(
+                "The signature does not match this change, this decision and an approved device.",
+            )
+        })
+    }
 }
 
 /// A decision whose signature was checked.
@@ -216,41 +260,7 @@ impl Changes {
     pub fn decide(&self, policy: &Policy, arguments: &Value, now: i64) -> Outcome<Decided> {
         let a: DecideArgs = args(arguments)?;
         let record = self.waiting(policy, &a.change, now)?;
-        let until = clock::parse_utc(&a.until)
-            .ok_or_else(|| Fault::invalid("until must look like 2026-12-31T00:00:00Z."))?;
-        if until <= now {
-            return Err(Fault::denied("That decision came too late. Decide again."));
-        }
-        if until.saturating_sub(now) > MAX_LIFE {
-            return Err(Fault::denied("That decision would stay open for too long."));
-        }
-        let signed = format!(
-            "{}decision: {}\nuntil: {}\n",
-            statement(&record)?,
-            a.decision.name(),
-            a.until
-        );
-        let approver = match (&a.deny_key, &a.vouched) {
-            (None, None) => policy
-                .approvers
-                .iter()
-                .find(|approver| signed_by(&approver.key, &signed, &a.signature)),
-            // A key that needs no fingerprint can never make a change happen.
-            (Some(key), Some(vouched))
-                if a.decision == Decision::Discard && signed_by(key, &signed, &a.signature) =>
-            {
-                policy
-                    .approvers
-                    .iter()
-                    .find(|approver| signed_by(&approver.key, &vouch(key), vouched))
-            }
-            _ => None,
-        };
-        let approver = approver.ok_or_else(|| {
-            Fault::denied(
-                "The signature does not match this change, this decision and an approved device.",
-            )
-        })?;
+        let approver = a.approver(&policy.approvers, &statement(&record)?, now)?;
         Ok(Decided {
             id: record.id,
             decision: a.decision,
