@@ -67,3 +67,15 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.99.1
         run: cargo test --locked
+      - name: Check the formatting and quality of the command program
+        working-directory: run
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Test the command program with real commands
+        working-directory: run
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: cargo test --locked
