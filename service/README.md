@@ -151,7 +151,9 @@ The device talks to `gc-commander serve --as approver`. That role has three tool
 - The key is an ECDSA P-256 key, as Android exports it, and the signature uses SHA-256. [ring](https://github.com/briansmith/ring) checks it. Commander holds no private key.
 - Changes that were proposed before version 0.6.0 can only be decided on the computer itself.
 
-If you lose the device, take its key out of the policy. That works at once.
+**Turning down without a fingerprint.** Since 0.7.0 the device can hold a second key that needs no fingerprint and can only turn changes down. The approver key vouches for it once, by signing two lines: `GoreeCloud Commander deny key 1` and `key: <PUBLIC KEY IN HEXADECIMAL>`. The device then sends `deny_key` and `vouched` with each such decision. Nothing about it is in the policy, and an approval signed with it is refused.
+
+If you lose the device, take its key out of the policy. That works at once, also for its second key.
 
 ## Beside Remote Desktop Commander
 

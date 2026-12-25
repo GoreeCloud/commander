@@ -5,6 +5,9 @@
 //! signature against a key that the owner put in the policy. Whoever carries
 //! the messages in between can neither change what was approved nor use an
 //! approval twice. The keys never leave the other device.
+//!
+//! The device may hold a second key that works without a fingerprint. The
+//! approver's own key vouches for it once, and it can only turn changes down.
 
 use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
 use serde::Deserialize;
@@ -69,6 +72,10 @@ struct DecideArgs {
     decision: Decision,
     until: String,
     signature: String,
+    /// Only for turning down: the device's second key, and the approver's
+    /// signature that vouches for it.
+    deny_key: Option<String>,
+    vouched: Option<String>,
 }
 
 /// A decision whose signature was checked.
@@ -77,12 +84,30 @@ pub struct Decided {
     pub id: u64,
     pub decision: Decision,
     pub approver: String,
+    /// Signed with the key that can only turn changes down.
+    pub by_deny_key: bool,
 }
 
 /// The public point in a key, or nothing if it is not a P-256 key.
 pub fn point(key: &str) -> Option<Vec<u8>> {
     let point = unhex(key.strip_prefix(KEY_START)?)?;
     (point.len() == 65 && point.first() == Some(&4)).then_some(point)
+}
+
+/// Whether `signature` was made with `key` over exactly `text`.
+fn signed_by(key: &str, text: &str, signature: &str) -> bool {
+    let signature = unhex(signature).unwrap_or_default();
+    point(key).is_some_and(|point| {
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, point)
+            .verify(text.as_bytes(), &signature)
+            .is_ok()
+    })
+}
+
+/// What an approver's key signs to vouch for a second key of the same device.
+/// The first line differs from every statement, so neither can stand in for the other.
+fn vouch(key: &str) -> String {
+    format!("GoreeCloud Commander deny key 1\nkey: {key}\n")
 }
 
 /// Every fact about a change, one on each line. Text is quoted, so that no
@@ -167,7 +192,7 @@ impl Changes {
         let record = self.waiting(policy, &a.change, now)?;
         let Some(part) = a.part else {
             return Ok(
-                json!({"change": record.name(), "statement": statement(&record)?, "longest_wait_seconds": MAX_LIFE}),
+                json!({"change": record.name(), "statement": statement(&record)?, "longest_wait_seconds": MAX_LIFE, "deny_keys": true}),
             );
         };
         let (name, sha256) = match part {
@@ -205,14 +230,22 @@ impl Changes {
             a.decision.name(),
             a.until
         );
-        let signature = unhex(&a.signature).unwrap_or_default();
-        let approver = policy.approvers.iter().find(|approver| {
-            point(&approver.key).is_some_and(|point| {
-                UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, point)
-                    .verify(signed.as_bytes(), &signature)
-                    .is_ok()
-            })
-        });
+        let approver = match (&a.deny_key, &a.vouched) {
+            (None, None) => policy
+                .approvers
+                .iter()
+                .find(|approver| signed_by(&approver.key, &signed, &a.signature)),
+            // A key that needs no fingerprint can never make a change happen.
+            (Some(key), Some(vouched))
+                if a.decision == Decision::Discard && signed_by(key, &signed, &a.signature) =>
+            {
+                policy
+                    .approvers
+                    .iter()
+                    .find(|approver| signed_by(&approver.key, &vouch(key), vouched))
+            }
+            _ => None,
+        };
         let approver = approver.ok_or_else(|| {
             Fault::denied(
                 "The signature does not match this change, this decision and an approved device.",
@@ -222,6 +255,7 @@ impl Changes {
             id: record.id,
             decision: a.decision,
             approver: approver.name.clone(),
+            by_deny_key: a.deny_key.is_some(),
         })
     }
 }
@@ -245,7 +279,9 @@ pub fn catalog() -> Value {
             "Send a decision that was signed on the owner's device. The signature covers the statement from read_proposal, followed by the lines decision and until.",
             json!({"change": change, "decision": {"type": "string", "enum": ["apply", "discard"]},
                 "until": {"type": "string", "description": "When the decision lapses, at most 300 seconds from now, such as 2026-12-31T00:00:00Z."},
-                "signature": {"type": "string", "description": "ECDSA P-256 with SHA-256, DER, in hexadecimal."}}),
+                "signature": {"type": "string", "description": "ECDSA P-256 with SHA-256, DER, in hexadecimal."},
+                "deny_key": {"type": "string", "description": "Only with discard: a second key of the device that made the signature."},
+                "vouched": {"type": "string", "description": "With deny_key: the approver key's signature for it."}}),
             json!(["change", "decision", "until", "signature"]), false),
         tool("list_proposals", "List changes that wait",
             "Show the changes that wait for the owner, newest first.", json!({}), json!([]), true),

@@ -50,7 +50,7 @@ impl Device {
         fs::write(base.join("shared/plan.txt"), "one\ntwo\n").unwrap();
         fs::write(base.join("shared/box/a.txt"), "a\n").unwrap();
         let device = Self { base };
-        for name in ["phone", "tablet"] {
+        for name in ["phone", "tablet", "quick"] {
             openssl(
                 &[
                     "genpkey",
@@ -296,6 +296,85 @@ fn only_the_right_signature_counts() {
         .success());
     device.refused(&good, "invalid_request");
     assert_eq!(device.text("plan.txt"), "one\ntwo\n");
+}
+
+/// The approver's signature for a second key.
+fn vouched(device: &Device, by: &str, key: &str) -> String {
+    let text = format!("GoreeCloud Commander deny key 1\nkey: {key}\n");
+    hex(&openssl(
+        &["dgst", "-sha256", "-sign", &device.path(by)],
+        text.as_bytes(),
+    ))
+}
+
+#[test]
+fn a_vouched_key_can_only_turn_down() {
+    let device = Device::new();
+    let change = device.edit();
+    let quick = device.public("quick");
+    let with = |mut decision: Value, key: &str, by: &str| {
+        decision["deny_key"] = json!(key);
+        decision["vouched"] = json!(vouched(&device, by, key));
+        decision
+    };
+    let answer = device.phone("read_proposal", json!({"change": change}));
+    assert_eq!(answer["deny_keys"], true);
+
+    // It never makes a change happen, whoever signs and however it is sent.
+    for signer in ["quick", "phone"] {
+        let apply = device.signed(signer, &change, "apply", 60);
+        device.refused(&with(apply, &quick, "phone"), "denied");
+    }
+    device.refused(&device.signed("quick", &change, "apply", 60), "denied");
+    let mut turned = with(
+        device.signed("quick", &change, "discard", 60),
+        &quick,
+        "phone",
+    );
+    turned["decision"] = json!("apply");
+    device.refused(&turned, "denied");
+
+    // Only a key that this approver vouched for counts, and only with both parts.
+    let down = device.signed("quick", &change, "discard", 60);
+    device.refused(&down, "denied");
+    device.refused(&with(down.clone(), &quick, "tablet"), "denied");
+    device.refused(&with(down.clone(), &quick, "quick"), "denied");
+    device.refused(
+        &with(down.clone(), &device.public("tablet"), "phone"),
+        "denied",
+    );
+    let good = with(down, &quick, "phone");
+    for part in ["deny_key", "vouched"] {
+        let mut half = good.clone();
+        half.as_object_mut().unwrap().remove(part);
+        device.refused(&half, "denied");
+    }
+    let mut other = good.clone();
+    other["vouched"] = json!(vouched(&device, "phone", &device.public("tablet")));
+    device.refused(&other, "denied");
+    // A signature for a decision does not vouch for a key.
+    let mut borrowed = good.clone();
+    borrowed["vouched"] = device.signed("phone", &change, "discard", 60)["signature"].clone();
+    device.refused(&borrowed, "denied");
+    let late = device.signed("quick", &change, "discard", -1);
+    device.refused(&with(late, &quick, "phone"), "denied");
+    // Taking the approver out ends its second key as well.
+    let approvers = json!([{"name": "tablet", "key": device.public("tablet")}]);
+    device.policy(|policy| policy["approvers"] = approvers);
+    device.refused(&good, "denied");
+    device.policy(|_| {});
+
+    assert_eq!(
+        device.phone("decide_proposal", good.clone())["state"],
+        "discarded"
+    );
+    device.refused(&good, "invalid_request");
+    assert_eq!(device.text("plan.txt"), "one\ntwo\n");
+    let log = fs::read_to_string(device.base.join("receipts.jsonl")).unwrap();
+    assert!(
+        log.contains("e1: discard, signed by phone with its deny key"),
+        "{log}"
+    );
 }
 
 #[test]
