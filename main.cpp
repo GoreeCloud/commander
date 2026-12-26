@@ -18,7 +18,7 @@ int main(int argc,char **argv){
   if(arg=="--self-test"||arg=="--access-preview-test"||arg=="--proposal-preview-test")return 64;
  }
 #endif
- QGuiApplication app(argc,argv);app.setApplicationName("GoreeCloud Commander");app.setOrganizationName("GoreeCloud");
+ QGuiApplication app(argc,argv);app.setApplicationName("GoreeCloud Commander");app.setApplicationDisplayName("Commander");app.setOrganizationName("GoreeCloud");
  Inventory inventory;AccessPreview accessPreview;QQmlApplicationEngine engine;
  engine.rootContext()->setContextProperty("accessPreview",&accessPreview);
  engine.rootContext()->setContextProperty("inventory",&inventory);

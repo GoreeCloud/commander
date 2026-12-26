@@ -7,7 +7,7 @@ ApplicationWindow {
  width: 1024; height: 720
  minimumWidth: 320; minimumHeight: 480
  visible: true
- title: "GoreeCloud Commander"
+ title: "Commander"
  property bool compact: width < 680
  color: palette.window
  AccessCenter { id: accessCenter }
