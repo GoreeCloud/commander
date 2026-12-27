@@ -79,3 +79,15 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.99.1
         run: cargo test --locked
+      - name: Check the formatting and quality of the domain and website program
+        working-directory: web
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Test the domain and website program with made-up services
+        working-directory: web
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: cargo test --locked

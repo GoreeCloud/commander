@@ -10,3 +10,4 @@ pub mod github;
 pub mod look;
 pub mod policy;
 pub mod server;
+pub mod web;

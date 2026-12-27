@@ -38,6 +38,16 @@ fn plain_merge() -> Method {
     Method::Merge
 }
 
+/// A website that Cloudflare Pages builds from the main version of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Publishes {
+    /// Where visitors see it, such as `www.example.com`.
+    pub address: String,
+    /// What the address of every trial version ends in, such as `garden.pages.dev`.
+    pub preview: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
@@ -51,6 +61,9 @@ pub struct Grant {
     /// Files and folders that protect the project, such as `scripts/`.
     #[serde(default)]
     pub guard: Vec<String>,
+    /// Set this if a merge also changes a website that anyone can see.
+    #[serde(default)]
+    pub publishes: Option<Publishes>,
     pub expires_at: String,
 }
 
@@ -82,6 +95,17 @@ fn good_name(name: &str) -> bool {
 
 fn good_branch(name: &str) -> bool {
     (1..=100).contains(&name.len()) && name.split('/').all(good_name) && !name.contains("..")
+}
+
+fn good_address(name: &str) -> bool {
+    name.len() <= 200
+        && name.contains('.')
+        && name.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
 }
 
 fn on_this_computer(api: &str) -> bool {
@@ -125,6 +149,13 @@ impl Grant {
             .any(|g| g.is_empty() || g.starts_with('/'))
         {
             return Err(format!("grant {id} has an unusable guarded path."));
+        }
+        if self.publishes.as_ref().is_some_and(|site| {
+            !good_address(&site.address)
+                || !good_address(&site.preview)
+                || !site.preview.ends_with(".pages.dev")
+        }) {
+            return Err(format!("grant {id} has an unusable website."));
         }
         let end = clock::parse_utc(&self.expires_at)
             .ok_or_else(|| format!("grant {id} needs an end like 2026-12-31T00:00:00Z."))?;

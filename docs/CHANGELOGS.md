@@ -1,8 +1,14 @@
 # Changes
 
-Internal revision rev.16 · Document edition 0.1.0 · Last edited 2026-12-25T16:20:00+00:00
+Internal revision rev.17 · Document edition 0.1.0 · Last edited 2026-12-27T08:00:00+00:00
 
 Nothing has been released.
+
+## 2026-12-27
+
+- Added [web/](../web/README.md), a separate program that changes one DNS record at Porkbun, or goes back to an earlier version of a website at Cloudflare Pages, only after the owner approved exactly that on a phone. It is tested against made-up services, and not installed anywhere. Its phone screens are in Mobile Commander 0.1.0-dev.13.
+- The merge program can now say that a merge also publishes a website, and where the finished version can be seen first. The owner turns this on per project with `publishes`. Without it, nothing changes.
+- The merge program's way to reach the internet is now a part that both programs use. What it does has not changed.
 
 ## 2026-12-25
 
