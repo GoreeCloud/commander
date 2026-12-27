@@ -1039,6 +1039,10 @@ fn a_merge_that_publishes_a_website_says_so_and_shows_it_first() {
         ("does not say where", |h| {
             h.summary = "https://main.garden.pages.dev".into()
         }),
+        // A name of the same length that always shows the newest version, not this one.
+        ("does not say where", |h| {
+            h.summary = "https://branches.garden.pages.dev".into()
+        }),
         ("requires no test", |h| h.required.clear()),
     ];
     for (why, change) in cases {
