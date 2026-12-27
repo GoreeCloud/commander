@@ -59,6 +59,8 @@ pub struct Look {
     /// The newest version of the branch it goes into.
     pub main: String,
     pub public: bool,
+    /// Where the finished website can be seen before it is public, if Cloudflare built it.
+    pub preview: Option<String>,
     pub tests: Vec<Test>,
     pub files: Vec<Changed>,
     /// Why it cannot be merged. Empty when it can.
@@ -132,12 +134,36 @@ fn required(github: &GitHub, grant: &Grant, branch: &Value) -> Outcome<BTreeSet<
     Ok(names)
 }
 
+/// The name of the test by which Cloudflare says that it built a version of the website.
+const BUILT: &str = "Cloudflare Pages";
+const BUILDER: &str = "cloudflare-workers-and-pages";
+
+/// The address of this very version, as Cloudflare gave it.
+fn preview(run: &Value, ends: &str) -> Option<String> {
+    if text(run, "/name") != Some(BUILT) || text(run, "/app/slug") != Some(BUILDER) {
+        return None;
+    }
+    text(run, "/output/summary")?
+        .split("https://")
+        .skip(1)
+        .find_map(|rest| {
+            let (version, rest) = rest.split_at_checked(8)?;
+            let own = version
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let after = rest.strip_prefix('.')?.strip_prefix(ends)?;
+            (own && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "-.@:".contains(c)))
+                .then(|| format!("https://{version}.{ends}"))
+        })
+}
+
 fn tests(
     github: &GitHub,
     grant: &Grant,
     head: &str,
     required: &BTreeSet<String>,
-) -> Outcome<Vec<Test>> {
+) -> Outcome<(Vec<Test>, Option<String>)> {
+    let mut shown = None;
     let mut found: BTreeMap<String, (TestState, Option<i64>)> = BTreeMap::new();
     let mut add = |name: &str, state: TestState, seconds: Option<i64>| {
         let entry = found.entry(name.to_owned()).or_insert((state, seconds));
@@ -148,6 +174,9 @@ fn tests(
     let at = format!("/repos/{}/commits/{head}", grant.repository);
     for run in github.list(&format!("{at}/check-runs"), Some("check_runs"))? {
         let name = text(&run, "/name").ok_or_else(odd)?;
+        if let Some(site) = &grant.publishes {
+            shown = shown.or_else(|| preview(&run, &site.preview));
+        }
         let state = match (text(&run, "/status"), text(&run, "/conclusion")) {
             (Some("completed"), Some("success")) => TestState::Passed,
             (Some("completed"), Some("skipped" | "neutral")) => TestState::Skipped,
@@ -185,7 +214,7 @@ fn tests(
         })
         .collect();
     all.sort_by_key(|test| !test.required);
-    Ok(all)
+    Ok((all, shown))
 }
 
 fn files(github: &GitHub, grant: &Grant, pull: u64) -> Outcome<Vec<Changed>> {
@@ -222,8 +251,13 @@ pub fn look(github: &GitHub, grant: &Grant, pull: u64) -> Outcome<Look> {
     let head = commit(&first, "/head/sha")?;
     let branch = github.get(&format!("/repos/{repository}/branches/{}", grant.branch))?;
     let main = commit(&branch, "/commit/sha")?;
-    let required = required(github, grant, &branch)?;
-    let tests = tests(github, grant, &head, &required)?;
+    let mut required = required(github, grant, &branch)?;
+    let unprotected = required.is_empty();
+    if grant.publishes.is_some() {
+        // Without this, a merge would not reach the website, and the phone must not say that it does.
+        required.insert(BUILT.to_owned());
+    }
+    let (tests, preview) = tests(github, grant, &head, &required)?;
     let files = files(github, grant, pull)?;
     let apart = github.get(&format!(
         "/repos/{repository}/compare/{main}...{head}?per_page=1"
@@ -261,11 +295,19 @@ pub fn look(github: &GitHub, grant: &Grant, pull: u64) -> Outcome<Look> {
             "It lacks the newest main version. Update it and let the tests run again.".into(),
         );
     }
-    if required.is_empty() {
+    if unprotected {
         problems.push("GitHub requires no test for this branch, so nothing protects it.".into());
     }
     if files.is_empty() {
         problems.push("It changes nothing.".into());
+    }
+    if grant.publishes.is_some()
+        && preview.is_none()
+        && tests
+            .iter()
+            .any(|test| test.name == BUILT && test.state == TestState::Passed)
+    {
+        problems.push("Cloudflare does not say where the finished website can be seen.".into());
     }
     for test in &tests {
         problems.extend(match test.state {
@@ -287,6 +329,7 @@ pub fn look(github: &GitHub, grant: &Grant, pull: u64) -> Outcome<Look> {
         main,
         // Unless GitHub says that it is private, treat it as public.
         public: is("/base/repo/private") != Some(true),
+        preview,
         tests,
         files,
         problems,

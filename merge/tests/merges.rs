@@ -35,6 +35,9 @@ struct Hub {
     statuses: Vec<(&'static str, &'static str)>,
     files: Value,
     behind: u64,
+    /// Who ran the tests, and what they say.
+    app: &'static str,
+    summary: String,
     /// The answer to a merge. 0 means: merge it, but hang up without an answer. 1 means: only hang up.
     merge: u16,
     new_tree: String,
@@ -59,6 +62,8 @@ impl Hub {
             statuses: vec![("old style", "success")],
             files: json!([{"filename": "plan.md", "status": "modified", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-day\n+night"}]),
             behind: 0,
+            app: "cloudflare-workers-and-pages",
+            summary: String::new(),
             merge: 200,
             new_tree: id('7'),
             moves_at: None,
@@ -116,7 +121,8 @@ impl Hub {
                 .iter()
                 .map(|(name, status, end)| {
                     json!({"name": name, "status": status, "conclusion": end,
-                "started_at": "2026-12-25T00:00:00Z", "completed_at": "2026-12-25T00:02:05Z"})
+                "started_at": "2026-12-25T00:00:00Z", "completed_at": "2026-12-25T00:02:05Z",
+                "app": {"slug": self.app}, "output": {"summary": self.summary}})
                 })
                 .collect();
             return ok(json!({"check_runs": page(json!(runs))}));
@@ -980,4 +986,74 @@ fn one_approval_sent_many_times_at_once_counts_once() {
         }
     });
     assert_eq!(desk.merges().len(), 1);
+}
+
+#[test]
+fn a_merge_that_publishes_a_website_says_so_and_shows_it_first() {
+    let site = |desk: &Desk| {
+        desk.policy(|p| {
+            p["grants"][0]["publishes"] =
+                json!({"address": "www.example.com", "preview": "garden.pages.dev"})
+        });
+    };
+    let built = |hub: &mut Hub| {
+        hub.runs
+            .push(("Cloudflare Pages", "completed", json!("success")));
+        hub.summary = "<a href='https://0a1b2c3d.garden.pages.dev'>https://0a1b2c3d.garden.pages.dev</a> <a href='https://main.garden.pages.dev'>".into();
+    };
+    let desk = Desk::with(built);
+    site(&desk);
+    desk.ask().unwrap();
+    let statement = desk.statement("m1");
+    assert!(statement.starts_with("GoreeCloud merge approval 2\nchange: m1\n"));
+    assert!(statement.ends_with("\nguard: no\nunseen: no\npublishes: \"www.example.com\"\nlook: \"https://0a1b2c3d.garden.pages.dev\"\n"));
+    // Another address would be another promise.
+    desk.policy(|p| {
+        p["grants"][0]["publishes"] =
+            json!({"address": "example.com", "preview": "garden.pages.dev"})
+    });
+    assert!(desk
+        .call(true, "read_proposal", &json!({"change": "m1"}))
+        .unwrap_err()
+        .contains("policy changed"));
+    site(&desk);
+    assert_eq!(desk.decide("m1", "apply").unwrap()["state"], "merged");
+    // If Cloudflare did not build it, a merge would not reach the website.
+    type Case = (&'static str, fn(&mut Hub));
+    let cases: Vec<Case> = vec![
+        ("Cloudflare Pages has not run", |h| drop(h.runs.pop())),
+        ("Cloudflare Pages failed", |h| {
+            h.runs[3].2 = json!("failure")
+        }),
+        ("Cloudflare Pages was skipped", |h| {
+            h.runs[3].2 = json!("skipped")
+        }),
+        ("does not say where", |h| h.app = "someone-else"),
+        ("does not say where", |h| h.summary = "Done".into()),
+        ("does not say where", |h| {
+            h.summary = "https://0a1b2c3d.garden.pages.dev.example.org".into()
+        }),
+        ("does not say where", |h| {
+            h.summary = "https://0a1b2c3d.garden.pages.dev@example.org".into()
+        }),
+        ("does not say where", |h| {
+            h.summary = "https://main.garden.pages.dev".into()
+        }),
+        ("requires no test", |h| h.required.clear()),
+    ];
+    for (why, change) in cases {
+        let desk = Desk::with(built);
+        desk.github(change);
+        site(&desk);
+        let refusal = desk.ask().unwrap_err();
+        assert!(refusal.contains(why), "{why}: {refusal}");
+    }
+    let desk = Desk::new();
+    for bad in [
+        json!({"address": "https://x.y", "preview": "garden.pages.dev"}),
+        json!({"address": "www.example.com", "preview": "garden.example.com"}),
+    ] {
+        desk.policy(|p| p["grants"][0]["publishes"] = bad);
+        assert!(desk.ask().unwrap_err().contains("No access"));
+    }
 }

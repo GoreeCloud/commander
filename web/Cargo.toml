@@ -1,0 +1,36 @@
+[package]
+name = "gc-web"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+description = "Changes a DNS record or the live version of a website only after the owner approves it on a phone"
+publish = false
+
+[lib]
+name = "gc_web"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gc-web"
+path = "src/main.rs"
+
+[dependencies]
+gc-commander = { path = "../service" }
+gc-merge = { path = "../merge" }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.release]
+overflow-checks = true
+strip = "symbols"

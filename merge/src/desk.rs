@@ -69,6 +69,9 @@ pub struct Record {
     pub public: bool,
     pub guard: bool,
     pub unseen: bool,
+    /// The public website that this merge also changes, and where to see it first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<(String, String)>,
     tests: String,
     files: String,
     decided: Option<String>,
@@ -110,8 +113,16 @@ impl Record {
     fn statement(&self) -> String {
         let quote = |text: &str| Value::from(text).to_string();
         let yes = |is: bool| if is { "yes" } else { "no" };
+        // A second version of the text, so a phone that does not know about websites refuses it.
+        let (version, site) = match &self.site {
+            None => (1, String::new()),
+            Some((address, look)) => (
+                2,
+                format!("publishes: {}\nlook: {}\n", quote(address), quote(look)),
+            ),
+        };
         format!(
-            "GoreeCloud merge approval 1\nchange: {}\nnonce: {}\nasked: {}\nclient: {}\ngrant: {}\nrepository: {}\npull: {}\ntitle: {}\nhead: {}\nbranch: {}\nmain: {}\nmethod: {}\npublic: {}\ntests: {}\nfiles: {}\nguard: {}\nunseen: {}\n",
+            "GoreeCloud merge approval {version}\nchange: {}\nnonce: {}\nasked: {}\nclient: {}\ngrant: {}\nrepository: {}\npull: {}\ntitle: {}\nhead: {}\nbranch: {}\nmain: {}\nmethod: {}\npublic: {}\ntests: {}\nfiles: {}\nguard: {}\nunseen: {}\n{site}",
             self.name(), self.nonce, self.asked, quote(&self.client), quote(&self.grant), quote(&self.repository),
             self.pull, quote(&self.title), self.head, quote(&self.branch), self.main, self.method.name(),
             yes(self.public), digest(self.tests.as_bytes()), digest(self.files.as_bytes()), yes(self.guard), yes(self.unseen),
@@ -343,6 +354,11 @@ impl Desk {
             public: seen.public,
             guard: seen.guard(),
             unseen: seen.unseen(),
+            site: grant
+                .publishes
+                .as_ref()
+                .map(|site| site.address.clone())
+                .zip(seen.preview.clone()),
             tests: seen.tests_text(),
             files: seen.files_text(),
             decided: None,
@@ -379,6 +395,8 @@ impl Desk {
         if grant.repository != record.repository
             || grant.branch != record.branch
             || grant.method != record.method
+            || grant.publishes.as_ref().map(|site| &site.address)
+                != record.site.as_ref().map(|(address, _)| address)
         {
             return Err(Fault::denied(
                 "The owner's policy changed since this was asked.",

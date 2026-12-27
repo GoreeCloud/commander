@@ -1,6 +1,6 @@
 # Merging with approval on your phone
 
-Internal revision rev.1 · Document edition 0.1.0 · Last edited 2026-12-25T11:00:00+00:00
+Internal revision rev.2 · Document edition 0.1.0 · Last edited 2026-12-27T08:00:00+00:00
 
 `gc-merge` lets an AI client ask to merge one pull request on GitHub. Nothing is merged until you approve exactly that version on your phone. It is a development preview: tested against a made-up GitHub, and not used anywhere yet. The phone screens are still to be built in [Mobile Commander](https://github.com/GoreeCloud/mobile-commander).
 
@@ -28,6 +28,7 @@ It is a separate program, so [Commander](../service/README.md) itself still need
 - Only projects in this list can be merged into, only on `main` unless you name another `branch`, and for 90 days at most.
 - `method` is `merge` or `squash`. Both leave the main version with exactly the files that were tested.
 - `guard` names files and folders that decide how the project is tested. `.github/` always counts. The phone warns about changes there and asks twice.
+- `publishes` is for a project from which Cloudflare Pages builds a website, such as `{"address": "www.example.com", "preview": "garden.pages.dev"}`. The phone then says that the merge also publishes, and links to the finished version. Such a pull request can be asked for only if Cloudflare built it, because otherwise the merge would not reach the website.
 - `token_file` holds the key for GitHub and nothing else. Only your account may be able to read it. Limit the key to these projects, give it an end date, and allow it to read pull requests, checks and commit statuses and to write contents. Writing contents also allows pushing to branches that are not protected.
 - `"disabled": true` stops everything at once. The file is read again for every request.
 
