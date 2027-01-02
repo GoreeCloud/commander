@@ -10,8 +10,8 @@
 #include <functional>
 
 // What the owner sees and does in the app. It reads the same policies, records and receipts that Commander's
-// programs use, and it can only take access away: end one permission, stop one command, or stop everything.
-// The one thing that gives access back is undoing a stop, and that asks for the account's password first.
+// programs use. Taking access away works at once: end one permission, stop one command, or stop everything.
+// Giving access, and undoing a stop, asks for the account's password first.
 class Owner : public QObject {
  Q_OBJECT
  Q_PROPERTY(QString device READ device NOTIFY changed)
@@ -56,15 +56,30 @@ public:
  Q_INVOKABLE void startLink();
  Q_INVOKABLE bool saveReceipts(const QUrl &folder);
  Q_INVOKABLE void dismissNotice(){say({});}
+ // Giving access. What is "read", "change", "look" or "run", and who is "phone" or "nobody".
+ Q_INVOKABLE QVariantMap canGive(const QString &what) const;
+ Q_INVOKABLE QVariantMap lookInto(const QUrl &folder) const;
+ Q_INVOKABLE void give(const QString &what,const QUrl &folder,const QString &who,int days);
+ Q_INVOKABLE QString endOf(int days,bool withTime) const;
+ Q_INVOKABLE QStringList lookPrograms() const;
+ // What the setup guide finds. It only looks.
+ Q_INVOKABLE QVariantMap setup() const;
+ // A report is a file that the owner sends. The app sends nothing.
+ Q_INVOKABLE QString withoutPrivate(const QString &text) const;
+ Q_INVOKABLE bool saveReport(const QUrl &folder,const QString &text);
 
  void watch();
  // Replaced by the tests. The real one asks the system for the password.
  std::function<void(std::function<void(bool)>)> authorize;
+ // Commander's own program reads the new list before it is saved. Replaced by the tests.
+ std::function<bool(const QString &file,const QString &path)> accepted;
+ std::function<bool()> programsHere;
  // Replaced by the tests and the pictures, which have no services.
  void setLink(const QString &link);
  void setNow(const QDateTime &now){m_now=now;}
 
  static bool takeOut(const QByteArray &text,const QString &id,QByteArray *result);
+ static bool putIn(const QByteArray &text,const QByteArray &grant,QByteArray *result);
  static bool setDisabled(const QByteArray &text,bool disabled,QByteArray *result);
 signals:
  void changed();
@@ -72,6 +87,7 @@ signals:
  void linkChanged();
  void busyChanged();
  void noticeChanged();
+ void given(const QString &key);
 private:
  enum class Kind{Files,Commands,Merges};
  struct Source{QString file,who,receipts,decisions;Kind kind;};
@@ -81,6 +97,8 @@ private:
  void say(const QString &text);
  void setBusy(bool busy);
  bool change(const QString &file,const std::function<bool(const QByteArray&,QByteArray*)> &edit);
+ QByteArray draft(const QString &what,const QString &path,const QString &who,int days,const QString &id) const;
+ QString freeId(const QString &path) const;
  void readPolicies();
  void readRecords();
  void readReceipts();

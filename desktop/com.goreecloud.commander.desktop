@@ -2,11 +2,11 @@
 Type=Application
 Version=1.5
 Name=Commander
-GenericName=Device Inventory
-Comment=Look at device records that you import yourself
+GenericName=Access to this computer
+Comment=Decide who may use this computer, and see what was done
 Exec=commander
 Icon=com.goreecloud.commander
 Terminal=false
 Categories=Utility;
-Keywords=devices;computers;inventory;
+Keywords=access;permissions;claude;assistant;receipts;stop;
 StartupWMClass=com.goreecloud.commander

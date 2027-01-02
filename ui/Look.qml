@@ -5,8 +5,9 @@ import QtCore
 // Colors, type and the two choices that every page follows: less movement, and covered details.
 QtObject {
     id: look
-    property bool dark: Application.styleHints.colorScheme === Qt.Dark
-    property bool still: Application.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion
+    readonly property string mode: ["light", "dark"].includes(kept.mode) ? kept.mode : "auto"
+    property bool dark: mode === "dark" || mode === "auto" && Application.styleHints.colorScheme === Qt.Dark
+    property bool still: kept.still || Application.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion
     readonly property string family: "Roboto"
     readonly property string mono: "Roboto Mono"
 
@@ -30,16 +31,21 @@ QtObject {
     readonly property color dots: dark ? "#3B6169" : "#B9D6D7"
     readonly property color hop: dark ? "#FFC04D" : "#E5A32C"
     readonly property color block: dark ? "#132E34" : "#D6E5E4"
+    readonly property color tip: dark ? "#E6F3F2" : "#0B3840"
+    readonly property color tipInk: dark ? "#0B2A30" : "#F4FBFA"
+    readonly property color tipSoft: dark ? "#3C5960" : "#CFE6E6"
     readonly property color amber: "#FFC04D"
     readonly property color teal: "#0E4A54"
     readonly property color deep: "#0B3840"
     readonly property color mist: "#F4FBFA"
 
+    property Settings kept: Settings { category: "Look"; property string mode: "auto"; property bool still: false }
+
     // Kept between starts: "cover" or "always". "session" lasts until the app is closed.
-    property string details: kept.details === "always" ? "always" : "cover"
+    property string details: shots.details === "always" ? "always" : "cover"
     property bool peeking: false
     readonly property bool covered: details === "cover" && !peeking
-    property Settings kept: Settings { category: "Screenshots"; property string details: "cover" }
-    function choose(how) { details = how; kept.details = how === "always" ? "always" : "cover" }
+    property Settings shots: Settings { category: "Screenshots"; property string details: "cover" }
+    function choose(how) { details = how; shots.details = how === "always" ? "always" : "cover" }
     function shown(text) { return covered && text.length > 0 ? "••••••••••" : text }
 }

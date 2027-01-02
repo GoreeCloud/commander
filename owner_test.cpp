@@ -1,4 +1,10 @@
+#include "ai.h"
 #include "fixture.h"
+#include "folder.h"
+#include "notes.h"
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -9,9 +15,12 @@ static int bad=0,all=0;
 static void check(bool good,const char *what){++all;if(!good){++bad;qCritical().noquote()<<"FAILED"<<what;}}
 static QVariantMap find(const Owner &o,const QString &id){for(const auto &p:o.permissions())if(p.toMap()["id"]==id)return p.toMap();return {};}
 static QJsonObject json(const QByteArray &t){return QJsonDocument::fromJson(t).object();}
+#include "ai_test.h"
 int main(int argc,char **argv){
  qputenv("TZ","America/Chicago");tzset();
  QCoreApplication app(argc,argv);
+ app.setApplicationName("Commander test");app.setOrganizationName("GoreeCloud");
+ QTemporaryDir kept;QSettings::setPath(QSettings::NativeFormat,QSettings::UserScope,kept.path());
  const auto fresh=[](QTemporaryDir &d){return fixture::computer(d.path());};
  {
   QTemporaryDir d;const auto p=fresh(d);Owner o(p);o.setNow(fixture::now());o.refresh();
@@ -116,6 +125,113 @@ int main(int argc,char **argv){
   Owner o(p);o.setNow(fixture::now());o.refresh();
   check(o.running()[0].toMap()["command"]=="echo a\\u202eb \"\" \"two words\"","hidden characters and word limits are visible");
  }
+ { // The names that stay hidden are the same ones that the device core hides.
+  QFile f(DEVICE_CORE_NAMES);const QString text=f.open(QIODevice::ReadOnly)?QString::fromUtf8(f.readAll()):QString();
+  const auto list=[&](const QString &name){QStringList out;const auto m=QRegularExpression("const "+name+": &\\[&str\\] =\\s*&\\[([^\\]]*)\\]").match(text);auto i=QRegularExpression("\"([^\"]+)\"").globalMatch(m.captured(1));while(i.hasNext())out<<i.next().captured(1);return out;};
+  check(list("SENSITIVE_NAMES").size()>10&&list("SENSITIVE_NAMES")==secretNames().names,"the same names");
+  check(!list("SENSITIVE_PREFIXES").isEmpty()&&list("SENSITIVE_PREFIXES")==secretNames().starts&&list("SENSITIVE_SUFFIXES")==secretNames().ends,"the same beginnings and ends");
+  check(looksSecret("ID_RSA.old")&&looksSecret("server.PEM")&&!looksSecret("key.txt"),"in capitals too");
+ }
+ { // Which folders can be shared.
+  QTemporaryDir d;const auto p=fresh(d);const QString in=d.path()+"/";
+  for(const auto &n:{"garden-notes/plants","garden-notes/secrets",".hidden/x","keyrings/x"})QDir().mkpath(in+n);
+  for(const auto &n:{"garden-notes/a.txt","garden-notes/plants/b.txt","garden-notes/plants/c.key","garden-notes/secrets/many.txt","garden-notes/.env"})fixture::write(in+n,"x");
+  QFile::link(in+"garden-notes",in+"shortcut");QFile::link("/etc",in+"garden-notes/out");
+  const QStringList own{p.config,p.state};
+  const auto f=lookAtFolder(in+"garden-notes",own);
+  check(f.good&&f.files==2&&f.hidden==3&&!f.more,"files are counted, secrets and shortcuts are not followed");
+  const auto no=[&](const QString &path){const auto r=lookAtFolder(path,own);return !r.good&&!r.why.isEmpty()&&r.path.isEmpty();};
+  check(no(in+"shortcut"),"a shortcut is refused");
+  check(no(in+".hidden/x"),"a hidden folder is refused");
+  check(no(in+"keyrings/x"),"a folder with the name of a secret is refused");
+  check(no(d.path())&&no(p.config)&&no(p.config+"/..")&&no(p.state+"/runs"),"Commander's own lists are refused, and what contains them");
+  check(no(QDir::homePath())&&no("/")&&no(QFileInfo(QDir::homePath()).path()),"the whole home folder is refused");
+  check(no("/etc")&&no("/usr/bin")&&no("/proc/self")&&no("/var/lib")&&no("")&&no(in+"nothing")&&no(in+"garden-notes/a.txt"),"the system, other accounts and things that are not folders are refused");
+  QDir().mkpath(in+QString::fromUtf8("a\u202eb"));check(no(in+QString::fromUtf8("a\u202eb")),"a name with hidden characters is refused");
+ }
+ { // Giving access.
+  QTemporaryDir d;const auto p=fresh(d);QDir().mkpath(d.path()+"/Garden Notes");fixture::write(d.path()+"/Garden Notes/a.txt","x");
+  Owner o(p);o.setNow(fixture::now());o.refresh();
+  const QUrl place=QUrl::fromLocalFile(d.path()+"/Garden Notes");
+  const QStringList files{"run-policy.json","change-policy.json","merge-policy.json","mesh-policy.json","policy.json"};
+  QHash<QString,QByteArray> before;for(const auto &f:files)before[f]=fixture::read(p.config+'/'+f);
+  const auto untouched=[&]{for(const auto &f:files)if(fixture::read(p.config+'/'+f)!=before[f])return false;return true;};
+  const auto back=[&]{for(const auto &f:files)fixture::write(p.config+'/'+f,before[f]);o.refresh();};
+  int asked=0;QString judged;bool yes=true,fine=true;QString told;
+  o.authorize=[&](std::function<void(bool)> done){++asked;done(yes);};
+  o.accepted=[&](const QString &file,const QString &path){judged=file;return fine&&json(fixture::read(path))["grants"].toArray().size()==json(before[file])["grants"].toArray().size()+1;};
+  QObject::connect(&o,&Owner::given,[&](const QString &key){told=key;});
+  yes=false;o.give("change",place,"phone",7);check(asked==1&&untouched()&&told.isEmpty()&&!o.notice().isEmpty(),"no password, no access");yes=true;
+  fine=false;o.give("change",place,"phone",7);check(untouched()&&told.isEmpty()&&!o.notice().isEmpty()&&QDir(p.config).entryList({".trial*"},QDir::Files|QDir::Hidden).isEmpty(),"what Commander's own program refuses is not saved");fine=true;
+  const struct{const char *what,*who,*file;QJsonObject want;} kinds[]{
+   {"read","phone","mesh-policy.json",json("{\"capabilities\":[\"list\",\"read\",\"search\"]}")},
+   {"change","phone","change-policy.json",json("{\"capabilities\":[\"list\",\"read\",\"search\",\"write\"]}")},
+   {"change","nobody","change-policy.json",json("{\"capabilities\":[\"list\",\"read\",\"search\",\"write\"],\"changes\":\"apply\"}")},
+   {"run","phone","run-policy.json",json("{\"anything\":true}")}};
+  for(const auto &k:kinds){
+   back();told.clear();o.give(k.what,place,k.who,7);
+   QJsonObject want=k.want;want["id"]="garden-notes";want["expires_at"]="2027-01-09T01:30:37Z";want[QString(k.what)=="run"?"folder":"root"]=d.path()+"/Garden Notes";
+   if(QString(k.what)=="run")want["place"]=(d.path().mid(1)+"/Garden Notes").split('/').join(" / ");
+   auto now=json(fixture::read(p.config+'/'+k.file));auto grants=now["grants"].toArray();const auto got=grants.last().toObject();grants.removeLast();now["grants"]=grants;
+   check(got==want&&now==json(before[k.file])&&judged==k.file&&told==QString(k.file)+"|garden-notes"&&o.notice().isEmpty(),"exactly one permission is added, and it says exactly what was chosen");
+   bool others=true;for(const auto &f:files)if(f!=k.file&&fixture::read(p.config+'/'+f)!=before[f])others=false;
+   check(others&&fixture::read(p.config+'/'+k.file+".before-app")==before[k.file]&&find(o,"garden-notes")["untilLong"]=="January 8, 7:30 PM","the other lists stay, the old one is kept, and the end is right");
+  }
+  back();o.give("look",place,"phone",1);const auto look=json(fixture::read(p.config+"/change-policy.json"))["grants"].toArray().last().toObject();
+  check(look["capabilities"].toArray().contains("run")&&!look["capabilities"].toArray().contains("write")&&!look["programs"].toArray().isEmpty()&&look["programs"].toArray().first().toString().startsWith("/usr/bin/"),"programs in the sandbox, and no writing");
+  o.accepted=[](const QString&,const QString&){return true;};
+  o.give("look",place,"phone",1);check(json(fixture::read(p.config+"/change-policy.json"))["grants"].toArray().last().toObject()["id"]=="garden-notes-2","a name is used once");
+  back();asked=0;
+  for(const int days:{0,-1,2,91,365})o.give("read",place,"phone",days);
+  o.give("everything",place,"phone",7);o.give("change",place,"somebody",7);o.give("read",QUrl::fromLocalFile(d.path()+"/nothing"),"phone",7);o.give("read",QUrl::fromLocalFile(p.config),"phone",7);o.give("read",QUrl("https://example.org/x"),"phone",7);
+  check(asked==0&&untouched(),"other times, kinds, people and places are refused before the password");
+  // The folder is exchanged while the password is being typed.
+  o.authorize=[&](std::function<void(bool)> done){QFile::rename(d.path()+"/Garden Notes",d.path()+"/old");QFile::link(QDir::homePath(),d.path()+"/Garden Notes");done(true);};
+  o.give("change",place,"phone",7);check(untouched()&&!o.notice().isEmpty(),"a folder that was exchanged meanwhile is refused");
+  QFile::remove(d.path()+"/Garden Notes");QFile::rename(d.path()+"/old",d.path()+"/Garden Notes");
+  o.authorize=[](std::function<void(bool)> done){done(true);};
+  auto none=json(before["change-policy.json"]);none["approvers"]=QJsonArray();fixture::write(p.config+"/change-policy.json",QJsonDocument(none).toJson());
+  const auto had=fixture::read(p.config+"/change-policy.json");o.give("change",place,"phone",7);check(fixture::read(p.config+"/change-policy.json")==had&&!o.canGive("change")["good"].toBool()==false,"without a phone, nothing waits for one");
+  auto norun=json(before["run-policy.json"]);norun["approvers"]=QJsonArray();fixture::write(p.config+"/run-policy.json",QJsonDocument(norun).toJson());check(!o.canGive("run")["good"].toBool(),"commands need a phone");
+  back();o.stopEverything();const auto off=fixture::read(p.config+"/mesh-policy.json");o.give("read",place,"phone",7);check(fixture::read(p.config+"/mesh-policy.json")==off&&o.stopped(),"nothing is given while everything is stopped");
+  QTemporaryDir e;Owner bare(fixture::computer(e.path(),true));bare.refresh();check(!bare.canGive("read")["good"].toBool()&&!bare.canGive("read")["why"].toString().isEmpty(),"a computer that is not set up says so");
+ }
+ { // Adding to the text of a list.
+  QByteArray out;const QByteArray one="{\"id\": \"n\"}";
+  check(Owner::putIn("{\"schema\": 1, \"grants\": []}",one,&out)&&json(out)["grants"].toArray().size()==1,"to an empty list");
+  check(Owner::putIn("{\"grants\": [{\"id\": \"a\", \"x\": \"]}\"}  ] , \"schema\": 1}",one,&out)&&json(out)["grants"].toArray().size()==2&&json(out)["schema"].toInt()==1,"behind the last one");
+  out.clear();
+  check(!Owner::putIn("{\"grants\": [{\"id\": \"n\"}]}",one,&out)&&!Owner::putIn("{\"schema\": 1}",one,&out)&&!Owner::putIn("{\"grants\": [], \"grants\": [{\"id\": \"b\"}]}",one,&out)&&!Owner::putIn("{\"grants\": []}","{}",&out)&&out.isEmpty(),"never twice, never where it is not clear");
+ }
+ { // A report leaves private things out.
+  QTemporaryDir d;Owner o(fresh(d));o.setNow(fixture::now());const QString home=QDir::homePath(),me=home.section('/',-1);
+  const QString r=o.withoutPrivate("In "+home+"/x, "+me+" wrote to someone.else@example.org from 10.11.12.13 with abcdefghij0123456789abcdefgh. Version 6.12.0 on January 2.");
+  check(!r.contains(home)&&!r.contains("example.org")&&!r.contains("10.11.12.13")&&!r.contains("abcdefghij0123456789")&&r.contains("~/x")&&r.contains("Version 6.12.0 on January 2."),"names, addresses and keys are taken out, and the rest stays");
+  check(me.size()<3||!r.contains(me),"the account name too");
+  QDir().mkdir(d.path()+"/out");check(o.saveReport(QUrl::fromLocalFile(d.path()+"/out"),"text")&&QDir(d.path()+"/out").entryList(QDir::Files).size()==1&&!o.saveReport(QUrl::fromLocalFile(d.path()+"/out"),"text")&&!o.saveReport(QUrl(),"text"),"it is saved once, and never over something else");
+ }
+ { // Messages.
+  QTemporaryDir d;const auto p=fresh(d);Owner o(p);o.setNow(fixture::now());o.setLink("up");o.refresh();
+  Notes n(&o);QStringList said,sent;bool loud=false;n.desktop=[&](const QString &t,const QString &b,bool u){said<<t+" "+b;loud=u;};
+  int answer=1;n.sender=[&](const QStringList &w,std::function<void(int)> done){sent<<w.join(' ');done(answer);};
+  n.start();check(said.isEmpty(),"what was there before is not told");
+  fixture::write(p.state+"/runs/r8.json",fixture::record(8,"running","[\"/usr/bin/sleep\",\"5\"]","2027-01-02T01:30:00Z",{},"goreecloud-phone-01",60));o.refresh();check(said.size()==1&&said[0].startsWith("A command has started"),"a start");
+  n.choose("ended",true);fixture::write(p.state+"/runs/r8.json",fixture::record(8,"finished","[\"/usr/bin/sleep\",\"5\"]","2027-01-02T01:30:00Z","2027-01-02T01:30:05Z","goreecloud-phone-01",60));o.refresh();check(said.size()==2,"an end, when it is chosen");
+  fixture::write(p.state+"/receipts-run-ask.jsonl",fixture::log({{"2027-01-02T01:30:00Z","Claude","request_command","home-server","private-name","denied"}}));o.refresh();check(said.size()==3&&said[2].startsWith("Something was refused"),"a refusal");
+  o.setLink("down");check(said.size()==4&&said[3].startsWith("The link to Mesh"),"a stopped link");o.setLink("up");
+  n.choose("link",false);o.setLink("down");check(said.size()==4,"what is switched off is not told");o.setLink("up");
+  o.setNow(QDateTime::fromString("2027-01-23T00:00:00Z",Qt::ISODate));o.refresh();const auto soon=said.size();check(soon==5&&said[4].startsWith("A permission ends soon"),"a permission that ends soon");
+  o.refresh();Notes later(&o);later.desktop=n.desktop;later.start();check(said.size()==soon,"once, also after a new start");
+  check(!said.join(' ').contains("private-name")&&!said.join(' ').contains("sleep")&&!said.join(' ').contains("home-server")&&!said.join(' ').contains("GoreeCloud"),"no names in any of them");
+  for(const auto &k:Notes::kinds())n.choose(k,false);
+  fixture::write(p.state+"/receipts-ask.jsonl","x\n");o.refresh();check(said.last().startsWith("The receipts can’t be trusted")&&loud,"broken receipts are always told");
+  check(n.others()=="none"&&sent.isEmpty(),"nothing goes to other devices by itself");
+  n.lookForSender("/usr/bin/true");check(n.others()=="off","the sender is there, and off");
+  n.connectOthers();check(n.others()=="off"&&!n.trouble().isEmpty()&&sent.size()==1,"a refused test does not connect");
+  answer=0;n.connectOthers();check(n.others()=="on"&&n.trouble().isEmpty(),"a test that arrived does");
+  n.disconnectOthers();check(n.others()=="off","and it can be ended");
+ }
+ aiTest();
  { QTemporaryDir d;Owner o(fixture::computer(d.path(),true));o.refresh();check(o.permissions().isEmpty()&&!o.stopped()&&o.receiptState()=="none"&&o.trouble().isEmpty(),"a computer without Commander"); }
  qInfo().noquote()<<all-bad<<"of"<<all<<"passed";
  return bad?1:0;

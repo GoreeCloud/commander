@@ -3,11 +3,11 @@ import QtQuick.Templates as T
 
 T.Button {
     id: push
-    property string kind: "line" // line, main, bad, final, amber, deep
+    property string kind: "line" // line, main, bad, final, amber, deep, soft, plain
     property string picture
     readonly property var paint: ({
         line: ["transparent", Look.ink, Look.edge], main: [Look.accent, Look.accentInk, "transparent"], bad: ["transparent", Look.bad, Look.bad],
-        final: ["#A3331C", "#FFFFFF", "transparent"], amber: [Look.amber, "#0B2A30", "transparent"], deep: [Look.deep, Look.mist, "transparent"]
+        final: ["#A3331C", "#FFFFFF", "transparent"], amber: [Look.amber, "#0B2A30", "transparent"], deep: [Look.deep, Look.mist, "transparent"], soft: [Look.chosen, Look.ink, "transparent"], plain: ["transparent", Look.ink, "transparent"]
     })[kind]
     implicitHeight: 48
     implicitWidth: row.implicitWidth + 44

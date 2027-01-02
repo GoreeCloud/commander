@@ -11,6 +11,9 @@ Item {
     property string who: ""
     property string picked: ""
     property bool asking: false
+    property string news: ""
+    signal give()
+    signal heard()
     signal receipts(string grant, string name)
     readonly property var all: owner.permissions
     readonly property var mesh: all.filter(p => p.who === "mesh")
@@ -34,8 +37,9 @@ Item {
             narrow: page.narrow
             title: page.down ? owner.client + " can’t reach this computer" : page.side === "mesh" ? owner.client + " may use this computer" : "Programs may use this computer"
             below: page.down ? "Nobody can ask for anything until the link works again." : page.live + (page.live === 1 ? " permission" : " permissions") + (page.waits ? ". " + page.waits + " of them " + (page.waits === 1 ? "waits" : "wait") + " for your phone every time." : ".")
-            Way { visible: page.wide || page.narrow; state_: page.down ? "broken" : "open"; unit: page.narrow ? 0.75 : 1; anchors.verticalCenter: parent.verticalCenter }
-            Push { objectName: "stopAll"; text: "Stop everything"; kind: "amber"; picture: "stop"; onClicked: owner.stopEverything() }
+            Way { visible: page.wide || page.narrow; state_: page.down ? "broken" : "open"; unit: 0.75; anchors.verticalCenter: parent.verticalCenter }
+            Push { objectName: "giveAccess"; visible: !page.narrow && !page.down; text: "Give access"; onClicked: page.give() }
+            Push { objectName: "stopAll"; text: "Stop everything"; kind: "amber"; picture: "stop"; onClicked: if (owner.stopEverything()) Tally.add("stoppedAll") }
         }
         Rectangle {
             visible: page.down
@@ -80,6 +84,15 @@ Item {
                             }
                         }
                     }
+                }
+                Rectangle {
+                    visible: page.news !== ""
+                    Layout.fillWidth: true; Layout.rightMargin: 12; Layout.bottomMargin: 14
+                    implicitHeight: Math.max(64, newsText.implicitHeight + 28); radius: 22; color: Look.block
+                    Accessible.role: Accessible.AlertMessage; Accessible.name: page.news
+                    Picture { x: 20; name: "ok"; tint: Look.good; size: 26; anchors.verticalCenter: parent.verticalCenter }
+                    Words { id: newsText; anchors { left: parent.left; leftMargin: 60; right: newsOk.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: page.news; lineHeight: 23; font.weight: Font.Medium }
+                    Push { id: newsOk; objectName: "newsOk"; kind: "plain"; text: "OK"; implicitHeight: 44; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } onClicked: page.heard() }
                 }
                 Flickable {
                     id: flick
@@ -132,6 +145,8 @@ Item {
                                 }
                             }
                         }
+                        Item { visible: page.narrow; width: 1; height: 18 }
+                        Push { objectName: "giveAccessSmall"; visible: page.narrow && !page.down; text: "Give access"; width: parent.width; onClicked: page.give() }
                     }
                 }
             }
@@ -191,7 +206,7 @@ Item {
                 Push { visible: !page.asking; Layout.fillWidth: true; text: "Show its receipts"; onClicked: page.receipts(pane.it.id, pane.it.title) }
                 Push { visible: !page.asking; objectName: "endAsk"; Layout.fillWidth: true; Layout.topMargin: 10; text: "End this permission"; kind: "bad"; onClicked: page.asking = true }
                 Push { visible: page.asking; Layout.fillWidth: true; text: "Keep it"; onClicked: page.asking = false }
-                Push { visible: page.asking; objectName: "endNow"; Layout.fillWidth: true; Layout.topMargin: 10; text: "End it now"; kind: "final"; onClicked: { const key = pane.it.key; page.asking = false; if (owner.endPermission(key)) page.picked = "" } }
+                Push { visible: page.asking; objectName: "endNow"; Layout.fillWidth: true; Layout.topMargin: 10; text: "End it now"; kind: "final"; onClicked: { const key = pane.it.key; page.asking = false; if (owner.endPermission(key)) { page.picked = ""; Tally.add("ended") } } }
             }
         }
     }

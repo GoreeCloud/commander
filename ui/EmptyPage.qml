@@ -4,6 +4,8 @@ import QtQuick.Templates as T
 Flickable {
     id: page
     property bool narrow: false
+    signal give()
+    signal guide()
     contentHeight: Math.max(height, column.implicitHeight + 40); clip: true; boundsBehavior: Flickable.StopAtBounds
     T.ScrollBar.vertical: Scroll {}
     Column {
@@ -18,5 +20,10 @@ Flickable {
         }
         Words { width: parent.width; topPadding: page.narrow ? 24 : 34; text: "Nobody may use this computer"; font.pixelSize: page.narrow ? 32 : 44; lineHeight: page.narrow ? 40 : 52; font.weight: Font.Bold; font.letterSpacing: -1; Accessible.role: Accessible.Heading }
         Words { width: parent.width; topPadding: 14; text: "That is how Commander starts. When you allow something, it appears here with its end date, and you can end it at any time."; font.pixelSize: 18; lineHeight: 28; color: Look.soft }
+        Flow {
+            width: parent.width; spacing: 12; topPadding: 30
+            Push { objectName: "emptyGuide"; text: "Show me how it works"; kind: "main"; onClicked: page.guide() }
+            Push { text: "Give access"; onClicked: page.give() }
+        }
     }
 }

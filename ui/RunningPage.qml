@@ -75,7 +75,7 @@ Flickable {
                     Item {
                         width: parent.width; height: 48
                         Words { anchors { left: parent.left; right: stop.left; rightMargin: 12; verticalCenter: parent.verticalCenter } text: band.modelData.stopping ? "It is being stopped." : band.modelData.ran; color: Look.mist }
-                        Push { id: stop; objectName: "stopOne"; anchors.right: parent.right; text: band.modelData.stopping ? "Stopping" : "Stop it"; kind: "amber"; picture: "stop"; enabled: !band.modelData.stopping; onClicked: owner.stopCommand(band.modelData.name) }
+                        Push { id: stop; objectName: "stopOne"; anchors.right: parent.right; text: band.modelData.stopping ? "Stopping" : "Stop it"; kind: "amber"; picture: "stop"; enabled: !band.modelData.stopping; onClicked: if (owner.stopCommand(band.modelData.name)) Tally.add("stopped") }
                     }
                 }
             }
