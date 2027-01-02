@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(GoreeCloudCommander VERSION 0.3.0 LANGUAGES CXX)
+project(GoreeCloudCommander VERSION 0.3.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Core DBus Gui Network Qml Quick QuickControls2 Svg)

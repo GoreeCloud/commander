@@ -141,13 +141,16 @@ ColumnLayout {
                 Words { width: parent.width; bottomPadding: 14; font.pixelSize: page.narrow ? 21 : 26; lineHeight: page.narrow ? 31 : 38; font.weight: Font.Medium
                     text: page.client + " may " + ({ read: "read files in ", change: "change files in ", look: "use programs in the sandbox in ", run: "start any command in " })[page.what] + last.inside + (page.what === "run" || page.what === "change" && page.who === "phone" ? ", after your phone said yes" : "") + ", until " + owner.endOf(page.days, false) + "." }
                 Repeater {
+                    id: facts
+                    // Mesh names the permissions that it lets through, except for reading.
+                    readonly property var also: page.what === "read" ? [] : [["Also needed", "Mesh has a list of its own for this. It has to let this permission through before " + page.client + " can use it."]]
                     model: page.step !== 2 ? [] : [
                         ["Folder", page.shownPlace],
                         ["It can", ({ read: "see names, read and search files there", change: "read, write, rename and move files there", look: "read and search files there, and use these programs: " + owner.lookPrograms().join(", "), run: "do anything that your account can do on this computer" })[page.what]],
                         ["It can’t", ({ read: "change anything, or leave the folder", change: "remove files, or leave the folder", look: "change anything, use a network, or leave the folder", run: "start anything without your phone" })[page.what] + (page.what !== "run" && page.place.hidden ? ". The " + (page.place.hidden === 1 ? "hidden one stays" : page.place.hidden + " hidden ones stay") + (page.what === "look" ? " closed" : " hidden") : "")],
                         ["Undo", ({ read: "Nothing changes", change: "Each change can be undone", look: "Nothing in your folder changes", run: "Commander can’t undo a command" })[page.what]],
-                        ["Who decides", page.what === "run" || page.what === "change" && page.who === "phone" ? page.can.phones.join(" or ") : "Nobody. It happens by itself"]]
-                    Line { required property var modelData; required property int index; text: modelData[0]; below: modelData[1]; last: index === 4 }
+                        ["Who decides", page.what === "run" || page.what === "change" && page.who === "phone" ? page.can.phones.join(" or ") : "Nobody. It happens by itself"]].concat(also)
+                    Line { required property var modelData; required property int index; objectName: "fact-" + modelData[0]; text: modelData[0]; below: modelData[1]; last: index === facts.count - 1 }
                 }
                 Row {
                     topPadding: 16; spacing: 12; width: parent.width

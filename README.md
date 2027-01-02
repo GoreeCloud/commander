@@ -1,6 +1,6 @@
 # GoreeCloud Commander — native development foundation
 
-Internal revision rev.8 · Document edition 0.1.0 · Last edited 2027-01-02T08:11:00+00:00
+Internal revision rev.9 · Document edition 0.1.0 · Last edited 2027-01-02T08:51:13+00:00
 
 This repository has four separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped access to chosen folders, is in [service/](service/README.md). A small program that merges pull requests after the owner approves each one on a phone is in [merge/](merge/README.md). Another one that runs one exact command after the same kind of approval is in [run/](run/README.md). The desktop app reads the files of the others, and can give and end access. Project documents are in [docs/](docs/ROADMAP.md).
 
@@ -14,7 +14,7 @@ A Qt Quick app for the owner of the computer. At the first start, a setup guide 
 
 Taking access away works at once: end one permission, stop one approved command, or stop everything. Giving a permission, and undoing a stop, asks for the account's password first, through the system's own prompt.
 
-- **Giving access:** one folder at a time, for 1, 7, 30 or 90 days: read files, change files, use programs in the sandbox, or run any command that the owner approves on a phone. The home folder as a whole, hidden folders, system folders, folders of other accounts, folders named like a secret and Commander's own folders are refused. After the password, everything is looked at once more, and Commander's own program reads the new list before it is saved.
+- **Giving access:** one folder at a time, for 1, 7, 30 or 90 days: read files, change files, use programs in the sandbox, or run any command that the owner approves on a phone. The home folder as a whole, hidden folders, system folders, folders of other accounts, folders named like a secret and Commander's own folders are refused. After the password, everything is looked at once more, and Commander's own program reads the new list before it is saved. Through Mesh, reading works right away. For everything else, Mesh has a list of its own that must name the new permission too; the app says so, and can't change that list.
 - **Lists:** it changes one only if nobody else changed it in the meantime, and only that one permission. The version before is kept beside it, with `.before-app` at the end of its name.
 - **Receipts:** it checks that no line was changed or removed, and says so if one was. While it is open, it also notices a log that was cut short.
 - **Screenshots:** folder names and commands are covered until the owner chooses to show them, because an app on Linux can't reliably block screenshots.

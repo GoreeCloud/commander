@@ -40,7 +40,7 @@ ApplicationWindow {
         function onGiven(key) {
             const p = owner.permissions.find(p => p.key === key)
             window.go("access"); window.picked = key; Tally.add("given")
-            window.news = p ? "Allowed for " + owner.client + ": " + p.title + " in " + Look.shown(p.place) + ". It ends on " + p.untilLong + "." : ""
+            window.news = p ? "Allowed for " + owner.client + ": " + p.title + " in " + Look.shown(p.place) + ". It ends on " + p.untilLong + "." + (key.startsWith("mesh-policy.json|") ? "" : " Mesh still has to let it through.") : ""
         }
     }
 

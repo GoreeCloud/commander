@@ -35,10 +35,11 @@ Column {
                 ["What happens when something waits for my phone?", "Nothing runs or changes until you approve it. The phone shows the exact command or change. Without an answer, a request for a command ends after an hour."],
                 ["How do I stop it?", "“Stop it” ends one command. “End this permission” ends one permission. “Stop everything” ends all of it at once. Turning it on again asks for your password."],
                 ["Can Claude reach my passwords?", "When it reads or changes files, files that look like secrets stay hidden. A command that you approve outside the sandbox can read whatever your account can. Look at it closely before you say yes."],
+                ["Why can’t Claude use something that I allowed?", "Mesh has a list of its own for changing files, using programs and running commands. A new permission has to be on both lists. Its name for Mesh is beside it on the Access page. Reading works right away."],
                 ["What if the link has stopped?", "Nobody can ask for anything then. “Start it again” is on the Access page. If that does not help, restart the computer."],
                 ["What if the receipts can’t be trusted?", "Somebody or something changed a log. Save a copy, stop everything, and find out what happened before you turn it on again."],
                 ["A list is damaged. What now?", "Nothing in a damaged list is allowed. Beside each list is its last version from before Commander changed it. Its name ends with “.before-app”."]]
-            Line { required property var modelData; required property int index; text: modelData[0]; below: modelData[1]; last: index === 6 }
+            Line { required property var modelData; required property int index; text: modelData[0]; below: modelData[1]; last: index === 7 }
         }
     }
     Column {

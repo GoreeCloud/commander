@@ -1,6 +1,6 @@
 # Changes
 
-Internal revision rev.19 · Document edition 0.1.0 · Last edited 2027-01-02T08:11:00+00:00
+Internal revision rev.20 · Document edition 0.1.0 · Last edited 2027-01-02T08:51:13+00:00
 
 Nothing has been released.
 
@@ -10,6 +10,7 @@ Nothing has been released.
 - Access can be given in the app: read files, change files, use programs in the sandbox, or run any command that is approved on a phone. Each one is for one folder, ends by itself within 90 days, and needs the account's password.
 - New settings: look, notifications, keyboard with shortcuts that can be changed, AI, privacy, GoreeCloud Labs, support with a report that is saved as a file, and about. They can be searched.
 - The desktop app now also uses Qt's D-Bus and Network modules. Its version is 0.3.0.
+- Corrected in 0.3.1: the app said that an assistant may change files, use programs or run commands as soon as the owner allows it. Through Mesh that is only true for reading. Before confirming and afterwards, the app now says that Mesh has to let it through as well, and shows the name that Mesh needs.
 - The desktop app has real screens. It shows who may use the computer, what runs and every receipt. It can end one permission, stop one approved command, or stop everything, and it covers private details in screenshots unless the owner says otherwise. Starting access again needs the account's password.
 - The two practice screens are gone: the device list that was filled by hand, and the rehearsal of AI consent. They are still in the history, up to commit `3c52f04`.
 - The desktop app has its approved icon, in its window and in the application menu, where it is called Commander. Qt's SVG module is now needed to build it.
