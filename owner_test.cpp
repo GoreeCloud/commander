@@ -74,6 +74,19 @@ int main(int argc,char **argv){
   check(o.trouble()=="run-policy.json"&&find(o,"home-server").isEmpty()&&!o.endPermission("run-policy.json|home-server"),"a list that others can change is not trusted");
   fixture::write(f,"{\"schema\": 1, \"grants\": [");o.refresh();check(o.trouble()=="run-policy.json","a damaged list is reported");
  }
+ { // A link could point to a file that somebody else prepares. It is not followed, even when it leads to a good list.
+  QTemporaryDir d;const auto p=fresh(d);const QString f=p.config+"/run-policy.json",real=d.path()+"/elsewhere.json";Owner o(p);o.setNow(fixture::now());
+  check(QFile::rename(f,real)&&symlink(real.toLocal8Bit().constData(),f.toLocal8Bit().constData())==0,"a link to a good list");o.refresh();
+  check(o.trouble()=="run-policy.json"&&find(o,"home-server").isEmpty(),"a link is not trusted");
+  const auto before=fixture::read(real);check(!o.stopEverything()&&!o.endPermission("run-policy.json|home-server")&&fixture::read(real)==before,"and nothing is written through it");
+ }
+ { // A list that names something twice has two meanings. Changing the wrong one must not pass for success.
+  QByteArray out;const QByteArray twice="{\"schema\": 1, \"grants\": [{\"id\": \"a\"}, {\"id\": \"b\"}], \"grants\": [{\"id\": \"a\"}, {\"id\": \"c\"}]}";
+  check(!Owner::takeOut(twice,"a",&out)&&out.isEmpty(),"two lists of permissions are refused");
+  check(!Owner::takeOut("{\"grants\": [{\"id\": \"a\"}, {\"id\": \"a\"}]}","a",&out),"the same permission twice is refused");
+  check(!Owner::setDisabled("{\"disabled\": false, \"schema\": 1, \"disabled\": false}",true,&out)&&out.isEmpty(),"two stops are refused");
+  check(Owner::setDisabled("{\"disabled\": false, \"schema\": 1}",true,&out)&&out=="{\"disabled\": true, \"schema\": 1}","one is changed in its place");
+ }
  { // Stopping one command.
   QTemporaryDir d;const auto p=fresh(d);Owner o(p);o.setNow(fixture::now());o.refresh();
   check(o.stopCommand("r7")&&QFile::exists(p.state+"/runs/r7.stop")&&o.running()[0].toMap()["stopping"].toBool(),"the running one is told to stop");
@@ -92,6 +105,7 @@ int main(int argc,char **argv){
   {QTemporaryDir n;const auto q=fresh(n);Owner x(q);x.setNow(fixture::now());x.refresh();const auto had=x.receipts().size();const QString g=q.state+"/runs/r9.json";fixture::write(g,fixture::record(9,"discarded","[\"/usr/bin/uptime\"]","2027-01-02T01:29:00Z",{},"goreecloud-phone-01",60));x.refresh();check(x.receipts().size()==had+1,"something new is shown at the next look");}
   check(o.receiptState()=="broken"&&!o.receiptTrouble().isEmpty(),"cut short while the app is open");
   fixture::write(f,t);o.refresh();check(o.receiptState()=="broken","and it stays reported");
+  const auto had=o.receipts().size();fixture::write(p.state+"/receipts-run-ask.jsonl",fixture::log({{"2027-01-02T01:30:00Z","Claude","request_command","home-server","-","denied"}}));o.refresh();check(o.receipts().size()==had+1,"the other logs are still followed");
   QDir().mkdir(d.path()+"/out");check(o.saveReceipts(QUrl::fromLocalFile(d.path()+"/out"))&&QDir(d.path()+"/out").entryList(QDir::Dirs|QDir::NoDotAndDotDot).size()==1,"a copy is saved");
   check(!o.saveReceipts(QUrl::fromLocalFile(d.path()+"/nowhere")),"a place that is not there is refused");
   QFile::setPermissions(f,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ReadOther);Owner other(p);other.refresh();check(other.receiptState()=="broken","a log that others can read is not trusted");

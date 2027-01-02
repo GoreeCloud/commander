@@ -300,11 +300,10 @@ void Owner::readReceipts(){
  bool any=false;
  QStringList files;
  for(const auto &s:sources())for(const auto &f:{s.receipts,s.decisions})if(!f.isEmpty()&&!files.contains(f))files<<f;
- // Once a log is broken, it stays broken while the app is open.
- if(m_receiptState=="broken")return;
+ // Once a log is broken, it stays broken while the app is open. The others are still followed.
  for(const auto &f:std::as_const(files)){
   QString why;
-  if(!follow(f,&m_logs[f],&why)){m_receiptState="broken";m_receiptTrouble=why+" ("+f+", after line "+QString::number(m_logs[f].seq)+").";break;}
+  if(!follow(f,&m_logs[f],&why)&&m_receiptState!="broken"){m_receiptState="broken";m_receiptTrouble=why+" ("+f+", after line "+QString::number(m_logs[f].seq)+").";}
   any=any||m_logs[f].seq>0;
  }
  if(m_receiptState!="broken")m_receiptState=any?"intact":"none";
