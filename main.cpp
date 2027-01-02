@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QIcon>
 #include <QByteArray>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -8,17 +9,38 @@
 #include <QQuickItem>
 #include <QDebug>
 #include <QTest>
+#include <QImage>
 #endif
 #include "inventory.h"
 #include "accesspreview.h"
+#ifdef COMMANDER_TEST_BUILD
+// The approved drawing: tile, second computer, its screen and the pointer, on its own 108 by 108 grid.
+static bool iconDrawn(int size){
+ const QImage image=QGuiApplication::windowIcon().pixmap(size,size).toImage();
+ if(image.isNull()||image.width()<size)return false;
+ const auto at=[&](double x,double y){return image.pixelColor(int(x*image.width()/108),int(y*image.height()/108)).name();};
+ return at(20,25)=="#0e4a54"&&at(40,30)=="#f4fbfa"&&at(48,30)=="#0b3840"&&at(66.7,34.3)=="#ffc04d"&&image.pixelColor(0,0).alpha()==0;
+}
+#endif
 int main(int argc,char **argv){
 #ifndef COMMANDER_TEST_BUILD
  for(int i=1;i<argc;++i){
   const QByteArray arg(argv[i]);
-  if(arg=="--self-test"||arg=="--access-preview-test"||arg=="--proposal-preview-test")return 64;
+  if(arg=="--self-test"||arg=="--access-preview-test"||arg=="--proposal-preview-test"||arg=="--icon-test")return 64;
  }
 #endif
  QGuiApplication app(argc,argv);app.setApplicationName("GoreeCloud Commander");app.setOrganizationName("GoreeCloud");
+ // The desktop finds the menu entry and its icon by this name.
+ app.setDesktopFileName("com.goreecloud.commander");
+ app.setWindowIcon(QIcon(":/commander/com.goreecloud.commander.svg"));
+#ifdef COMMANDER_TEST_BUILD
+ if(app.arguments().contains("--icon-test")){
+  const bool named=QGuiApplication::desktopFileName()=="com.goreecloud.commander";
+  const bool small=iconDrawn(48),large=iconDrawn(256);
+  qInfo()<<"desktop name, icon at 48 and 256"<<named<<small<<large;
+  return named&&small&&large?0:30;
+ }
+#endif
  Inventory inventory;AccessPreview accessPreview;QQmlApplicationEngine engine;
  engine.rootContext()->setContextProperty("accessPreview",&accessPreview);
  engine.rootContext()->setContextProperty("inventory",&inventory);

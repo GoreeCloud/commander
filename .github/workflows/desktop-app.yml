@@ -1,0 +1,69 @@
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-app:
+    name: Desktop app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Display and build packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends ninja-build desktop-file-utils libgl-dev libegl-dev libopengl-dev libxkbcommon-dev libfontconfig1 libdbus-1-3 fonts-liberation
+      - name: Qt 6.12.0
+        env:
+          # GoreeMark keeps the reviewed list of exact versions and hashes for this step.
+          GOREEMARK: 51fffa9363ea44a34843f43cee61e543ccba38bc
+          SHA256: 5969738bb5f34482bbb80b229b3697ee92c082c2a1b3d8dc4f2b588981d5d1c9
+        run: |
+          set -eu
+          curl -fsSL --proto '=https' --max-time 60 "https://raw.githubusercontent.com/GoreeCloud/goreemark/$GOREEMARK/tools/ci-qt-requirements.txt" -o "$RUNNER_TEMP/qt-requirements.txt"
+          echo "$SHA256  $RUNNER_TEMP/qt-requirements.txt" | sha256sum -c -
+          python3.12 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$RUNNER_TEMP/qt-requirements.txt"
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.12.0 linux_gcc_64 --archives icu qtbase qtdeclarative qtsvg --outputdir "$RUNNER_TEMP/Qt"
+          test "$("$RUNNER_TEMP/Qt/6.12.0/gcc_64/bin/qtpaths" --qt-version)" = 6.12.0
+      - name: Build and test
+        run: |
+          set -eu
+          "$RUNNER_TEMP/Qt/6.12.0/gcc_64/bin/qt-cmake" -S . -B "$RUNNER_TEMP/testing" -G Ninja -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/testing"
+          # A test that is not set up would otherwise go unnoticed.
+          test "$(ctest --test-dir "$RUNNER_TEMP/testing" -N | sed -n 's/^Total Tests: //p')" = 6
+          ctest --test-dir "$RUNNER_TEMP/testing" --output-on-failure --no-tests=error
+      - name: Build the normal version
+        run: |
+          set -eu
+          "$RUNNER_TEMP/Qt/6.12.0/gcc_64/bin/qt-cmake" -S . -B "$RUNNER_TEMP/normal" -G Ninja -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/normal"
+          cmake --install "$RUNNER_TEMP/normal" --prefix "$RUNNER_TEMP/installed" > /dev/null
+      - name: Menu entry, icon and no test switches
+        run: |
+          set -eu
+          # The official icon, byte for byte. Changing it needs the founder's approval in brand-assets.
+          (cd desktop && sha256sum -c icon.sha256)
+          share="$RUNNER_TEMP/installed/share"
+          cmp desktop/com.goreecloud.commander.svg "$share/icons/hicolor/scalable/apps/com.goreecloud.commander.svg"
+          desktop-file-validate "$share/applications/com.goreecloud.commander.desktop"
+          test "$(sed -n 's/^Name=//p' "$share/applications/com.goreecloud.commander.desktop")" = Commander
+          # The installed program names no folder for Qt on purpose, so say here where it is.
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/Qt/6.12.0/gcc_64/lib"
+          for switch in --self-test --access-preview-test --proposal-preview-test --icon-test; do
+            code=0; "$RUNNER_TEMP/installed/bin/commander" "$switch" || code=$?
+            test "$code" = 64
+          done

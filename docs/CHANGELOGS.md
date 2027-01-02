@@ -1,8 +1,14 @@
 # Changes
 
-Internal revision rev.16 · Document edition 0.1.0 · Last edited 2026-12-25T16:20:00+00:00
+Internal revision rev.17 · Document edition 0.1.0 · Last edited 2027-01-02T00:44:39+00:00
 
 Nothing has been released.
+
+## 2027-01-02
+
+- The desktop app has its approved icon, in its window and in the application menu, where it is called Commander. Qt's SVG module is now needed to build it.
+- GitHub builds the desktop app and runs its six tests on every change. Before, this was only done by hand.
+- Corrected these project documents: approval on a phone is built and in use for file changes and commands.
 
 ## 2026-12-25
 
