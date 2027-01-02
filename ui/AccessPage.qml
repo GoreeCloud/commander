@@ -91,7 +91,7 @@ Item {
                     implicitHeight: Math.max(64, newsText.implicitHeight + 28); radius: 22; color: Look.block
                     Accessible.role: Accessible.AlertMessage; Accessible.name: page.news
                     Picture { x: 20; name: "ok"; tint: Look.good; size: 26; anchors.verticalCenter: parent.verticalCenter }
-                    Words { id: newsText; anchors { left: parent.left; leftMargin: 60; right: newsOk.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: page.news; lineHeight: 23; font.weight: Font.Medium }
+                    Words { id: newsText; anchors { left: parent.left; leftMargin: 60; right: newsOk.left; rightMargin: 8; verticalCenter: parent.verticalCenter } objectName: "news"; text: page.news; lineHeight: 23; font.weight: Font.Medium }
                     Push { id: newsOk; objectName: "newsOk"; kind: "plain"; text: "OK"; implicitHeight: 44; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } onClicked: page.heard() }
                 }
                 Flickable {
@@ -176,7 +176,7 @@ Item {
                         id: factList
                         width: facts.width - 12
                         Repeater {
-                            model: page.asking ? [] : [["It can", pane.it.can], ["Undo", pane.it.undo], ["Who decides", (pane.it.phones ?? []).join("\n")], ["Where", page.single ? Look.shown(pane.it.place ?? "") : ""], ["Used so far", pane.it.used], ["Ends by itself", pane.it.untilLong], ["Also on its list", (pane.it.details ?? []).join(", ")]].filter(f => f[1])
+                            model: page.asking ? [] : [["It can", pane.it.can], ["Undo", pane.it.undo], ["Who decides", (pane.it.phones ?? []).join("\n")], ["Where", page.single ? Look.shown(pane.it.place ?? "") : ""], ["Used so far", pane.it.used], ["Ends by itself", pane.it.untilLong], ["Its name for Mesh", pane.it.who === "mesh" ? Look.shown(pane.it.id ?? "") : ""], ["Also on its list", (pane.it.details ?? []).join(", ")]].filter(f => f[1])
                             Column {
                                 required property var modelData
                                 required property int index
