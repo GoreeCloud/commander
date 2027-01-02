@@ -425,6 +425,24 @@ fn a_running_command_stops_with_one_tap() {
     }
 }
 
+/// The desktop app stops a command with this file, and everything with `disabled`. See `owner.cpp`.
+#[test]
+fn the_desktop_app_can_stop_one_command_or_all() {
+    let desk = Desk::new();
+    let name = desk.shell("echo ready; sleep 30");
+    desk.decide(&name, "apply").unwrap();
+    desk.until(&name, "running");
+    fs::write(desk.path(&format!("runs/{name}.stop")), "").unwrap();
+    desk.until(&name, "stopped");
+    let name = desk.shell("echo ready; sleep 30");
+    desk.decide(&name, "apply").unwrap();
+    desk.until(&name, "running");
+    desk.policy(|policy| policy["disabled"] = json!(true));
+    std::thread::sleep(Duration::from_secs(4));
+    desk.policy(|policy| policy["disabled"] = json!(false));
+    desk.until(&name, "access_ended");
+}
+
 #[test]
 fn the_client_can_take_back_or_stop_only_in_its_grant() {
     let desk = Desk::new();
