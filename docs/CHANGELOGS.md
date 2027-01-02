@@ -1,13 +1,15 @@
 # Changes
 
-Internal revision rev.17 · Document edition 0.1.0 · Last edited 2027-01-02T00:44:39+00:00
+Internal revision rev.18 · Document edition 0.1.0 · Last edited 2027-01-02T02:29:41+00:00
 
 Nothing has been released.
 
 ## 2027-01-02
 
+- The desktop app has real screens. It shows who may use the computer, what runs and every receipt. It can end one permission, stop one approved command, or stop everything, and it covers private details in screenshots unless the owner says otherwise. Starting access again needs the account's password.
+- The two practice screens are gone: the device list that was filled by hand, and the rehearsal of AI consent. They are still in the history, up to commit `3c52f04`.
 - The desktop app has its approved icon, in its window and in the application menu, where it is called Commander. Qt's SVG module is now needed to build it.
-- GitHub builds the desktop app and runs its six tests on every change. Before, this was only done by hand.
+- GitHub builds the desktop app and runs its tests on every change. Before, this was only done by hand.
 - Corrected these project documents: approval on a phone is built and in use for file changes and commands.
 
 ## 2026-12-25

@@ -1,6 +1,6 @@
 # Implemented features
 
-Internal revision rev.9 · Document edition 0.1.0 · Last edited 2027-01-02T00:44:39+00:00
+Internal revision rev.10 · Document edition 0.1.0 · Last edited 2027-01-02T02:29:41+00:00
 
 Commander is a development preview with no release. The device core is on trial on one computer, where it may read, edit, create and move files in two project folders. It may not remove files or run programs there. Linux is the only system tested.
 
@@ -29,7 +29,11 @@ Limits are listed in [service/README.md](../service/README.md#known-limits).
 ## Desktop app (repository root)
 
 - Its own icon, in the window and in the application menu.
-- Qt Quick inventory of device records that a person imports by hand, with search, filters and stale-data labels.
-- A practice screen for AI consent and proposal review. It uses made-up data, grants nothing and changes nothing.
+- Shows every permission of Commander's programs: what it allows, where, who decides, how often it was used and when it ends.
+- Ends one permission, stops one approved command, or stops everything. Undoing a stop asks for the account's password.
+- Shows what runs, what ended and every receipt, with search and filters. It checks that no receipt was changed or removed, and saves a copy.
+- Says when the link to Mesh has stopped, and starts it again.
+- Covers folder names and commands in screenshots until the owner chooses to show them.
+- Light and dark, small windows, keyboard use, and three movements of its own that stay still when the system asks for less movement.
 
-The desktop app and the device core are not connected to each other yet.
+Tested with a made-up computer on Linux. Not tested yet: daily use on a real desktop, a screen reader, and the password prompt.

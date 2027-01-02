@@ -1,8 +1,8 @@
 # GoreeCloud Commander — native development foundation
 
-Internal revision rev.6 · Document edition 0.1.0 · Last edited 2027-01-02T00:44:39+00:00
+Internal revision rev.7 · Document edition 0.1.0 · Last edited 2027-01-02T02:29:41+00:00
 
-This repository has four separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped access to chosen folders, is in [service/](service/README.md). A small program that merges pull requests after the owner approves each one on a phone is in [merge/](merge/README.md). Another one that runs one exact command after the same kind of approval is in [run/](run/README.md). The desktop app is not connected to the others yet. Project documents are in [docs/](docs/ROADMAP.md).
+This repository has four separate parts. The desktop app is here at the root. The device core, which gives an AI client scoped access to chosen folders, is in [service/](service/README.md). A small program that merges pull requests after the owner approves each one on a phone is in [merge/](merge/README.md). Another one that runs one exact command after the same kind of approval is in [run/](run/README.md). The desktop app reads the files of the others and can end access. Project documents are in [docs/](docs/ROADMAP.md).
 
 Everything here is a development preview for Linux. There is no release and nothing to install yet. GitHub builds and tests all four parts on every change.
 
@@ -10,13 +10,16 @@ Commander is licensed under [Apache-2.0](LICENSE). The desktop app uses Qt, whic
 
 ## Desktop app
 
-Local-only Qt Quick inventory preview, no device control, networking, remote agent, persistent storage or integration claim. Qt 6.12.0 exact SDK, CMake, C++20. Build in a disposable directory with CMAKE_PREFIX_PATH pointing to the inspected Qt SDK. Run ctest --output-on-failure. Native smoke test uses offscreen software rendering; graphical/assistive technology qualification remains open. No third-party source or assets copied. Qt dependency/license redistribution qualification is pending; this is an engineering candidate, not a release. The browser prototype remains an independent regression reference.
+A Qt Quick app for the owner of the computer. It shows who may use the computer through Commander, what runs right now, and every receipt. It reads the same files as the other parts, in `~/.config/gc-commander` and `~/.local/state/gc-commander`.
 
-AI Access Center: synthetic local consent rehearsal only, no MCP endpoint, network transport, credentials, real permission changes, or execution adapter.
+It can only take access away: end one permission, stop one approved command, or stop everything. It cannot give a new permission. Undoing a stop asks for the account's password first, through the system's own prompt.
 
-The fictional display-density example demonstrates before/after review, local acknowledgment and reset/withdrawal behavior. It does not apply settings, create approval grants, or handle actual proposals.
+- **Lists:** it changes one only if nobody else changed it in the meantime, and only that one permission. The version before is kept beside it, with `.before-app` at the end of its name.
+- **Receipts:** it checks that no line was changed or removed, and says so if one was. While it is open, it also notices a log that was cut short.
+- **Screenshots:** folder names and commands are covered until the owner chooses to show them, because an app on Linux can't reliably block screenshots.
+- **Not there yet:** the setup guide, tips, giving access, other settings, and the connection to GoreeCloud UI, Mesh, Identity, Open Sync, Wardveil and GoreeShield.
 
-Build modes: use CMake -DBUILD_TESTING=ON for the complete CTest suite and -DBUILD_TESTING=OFF for the normal application configuration without QtTest or compiled self-test paths. Test-only flags are rejected with exit code 64 by the normal binary. This is not a signed or distributable release.
+**Build:** Qt 6.12.0 exactly, with Qt SVG, CMake and C++20, in a folder of its own, with `CMAKE_PREFIX_PATH` pointing to Qt. `-DBUILD_TESTING=ON` adds the tests, which use a made-up computer and save a picture of every page in `screens`. `-DBUILD_TESTING=OFF` builds the app without them; it refuses the test switches with exit code 64. The app uses the fonts Roboto and Roboto Mono if they are installed. Qt is not included here, and whether it can be passed on with the app is not settled. This is a development preview, not a release.
 
 ## Icon and menu entry
 
