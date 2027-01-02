@@ -13,6 +13,7 @@ ColumnLayout {
     spacing: 0
     readonly property var list: owner.receipts.filter(r => (!grant || r.grant === grant) && (kind === "all" || (kind === "changed" ? r.changes : r.refused)) && (!search.text || (r.what + " " + r.how + " " + r.result).toLowerCase().includes(search.text.toLowerCase())))
     readonly property bool broken: owner.receiptState === "broken"
+    function seek() { search.forceActiveFocus() }
     FolderDialog { id: folder; title: "Save a copy of the receipts"; onAccepted: owner.saveReceipts(selectedFolder) }
     Top {
         Layout.fillWidth: true; Layout.rightMargin: 12; Layout.bottomMargin: 22
@@ -20,6 +21,7 @@ ColumnLayout {
         title: "Receipts"
         below: page.grantName ? "For “" + page.grantName + "”." : "Everything that was asked for on this computer, and what came of it."
         Row {
+            objectName: "receiptsComplete"
             visible: !page.broken && owner.receiptState === "intact"
             spacing: 10; anchors.verticalCenter: parent.verticalCenter
             Picture { name: "ok"; tint: Look.good; size: 24; anchors.verticalCenter: parent.verticalCenter }

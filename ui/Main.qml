@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
+import QtQml
 
 ApplicationWindow {
     id: window
@@ -15,15 +16,38 @@ ApplicationWindow {
     property string place: "access"
     property string grant: ""
     property string grantName: ""
+    property string section: ""
+    property string picked: ""
+    property string news: ""
+    property bool sure: false
+    readonly property bool guiding: !Choices.guide.done
     readonly property bool narrow: width < 760
     readonly property bool wide: width >= 1180
     readonly property var places: [["access", "Access"], ["run", "Running"], ["receipts", "Receipts"], ["settings", "Settings"]]
-    function go(to) { grant = ""; grantName = ""; place = to }
+    function go(to) { grant = ""; grantName = ""; section = ""; picked = ""; news = ""; place = to }
+    function guided(to) { Choices.guide.step = 0; Choices.guide.done = true; go(to); if (!Tally.kept.opened) Tally.add("opened") }
+    function act(name) {
+        if (guiding && name !== "close") return
+        if (name === "close") close()
+        else if (name === "stop") { if (!owner.stopped) sure = true }
+        else if (name === "keys") { go("settings"); section = "keys" }
+        else if (name === "search") { if (place !== "settings") go("receipts"); Qt.callLater(() => { if (body.item && body.item.seek) body.item.seek() }) }
+        else go(name)
+    }
+    Component.onCompleted: Tally.add("opened")
+    Connections {
+        target: owner
+        function onGiven(key) {
+            const p = owner.permissions.find(p => p.key === key)
+            window.go("access"); window.picked = key; Tally.add("given")
+            window.news = p ? "Allowed for " + owner.client + ": " + p.title + " in " + Look.shown(p.place) + ". It ends on " + p.untilLong + "." : ""
+        }
+    }
 
     component Goto: T.Button {
         id: to
         required property var modelData
-        readonly property bool on: window.place === modelData[0]
+        readonly property bool on: window.place === modelData[0] || modelData[0] === "access" && window.place === "give"
         readonly property int count: modelData[0] === "run" ? owner.running.length : 0
         objectName: "go-" + modelData[0]
         Accessible.name: modelData[1] + (count ? ", " + count : "")
@@ -32,7 +56,9 @@ ApplicationWindow {
     }
 
 
+    Loader { anchors.fill: parent; active: window.guiding; focus: active; sourceComponent: GuidePage { app: window; onFinished: to => window.guided(to) } }
     RowLayout {
+        visible: !window.guiding
         anchors.fill: parent; anchors.margins: window.narrow ? 0 : 12
         spacing: 0
         Rectangle {
@@ -97,6 +123,20 @@ ApplicationWindow {
                 WindowDots { target: window; anchors.right: parent.right }
             }
             Rectangle {
+                visible: window.sure
+                Layout.fillWidth: true; Layout.topMargin: window.narrow ? 10 : 0; Layout.rightMargin: window.narrow ? 0 : 12; Layout.bottomMargin: 14
+                implicitHeight: sureText.implicitHeight + sureButtons.height + 38; radius: 22; color: Look.block
+                Accessible.role: Accessible.AlertMessage; Accessible.name: sureText.text
+                onVisibleChanged: if (visible) Qt.callLater(() => sureYes.forceActiveFocus(Qt.TabFocusReason))
+                Words { id: sureText; x: 20; y: 14; width: parent.width - 40; text: "Stop everything now? Nobody can use this computer until you turn it on again."; font.weight: Font.Medium }
+                Row {
+                    id: sureButtons
+                    x: 20; y: sureText.y + sureText.height + 10; spacing: 12
+                    Push { id: sureYes; objectName: "sureYes"; text: "Stop everything"; kind: "amber"; picture: "stop"; onClicked: { window.sure = false; window.go("access"); if (owner.stopEverything()) Tally.add("stoppedAll") } }
+                    Push { objectName: "sureNo"; text: "Go on"; onClicked: window.sure = false }
+                }
+            }
+            Rectangle {
                 visible: owner.notice !== "" || owner.trouble !== "" || owner.partlyStopped
                 Layout.fillWidth: true; Layout.topMargin: window.narrow ? 10 : 0; Layout.rightMargin: window.narrow ? 0 : 12; Layout.bottomMargin: 14
                 implicitHeight: Math.max(64, note.implicitHeight + 28); radius: 22; color: Look.block
@@ -112,7 +152,7 @@ ApplicationWindow {
                 id: body
                 objectName: "body"
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.topMargin: window.narrow ? 14 : 0; Layout.rightMargin: window.narrow ? -12 : 0
-                sourceComponent: window.place === "run" ? runningPage : window.place === "receipts" ? receiptsPage : window.place === "settings" ? settingsPage : owner.stopped ? stoppedPage : owner.permissions.length ? accessPage : emptyPage
+                sourceComponent: window.place === "run" ? runningPage : window.place === "receipts" ? receiptsPage : window.place === "settings" ? settingsPage : window.place === "give" && !owner.stopped ? givePage : owner.stopped ? stoppedPage : owner.permissions.length ? accessPage : emptyPage
             }
             Rectangle {
                 visible: window.narrow
@@ -140,18 +180,20 @@ ApplicationWindow {
             }
         }
     }
-    Component { id: accessPage; AccessPage { narrow: window.narrow; wide: window.wide; onReceipts: (grant, name) => { window.place = "receipts"; window.grant = grant; window.grantName = name } } }
+    Component { id: accessPage; AccessPage { narrow: window.narrow; wide: window.wide; picked: window.picked; news: window.news; onGive: window.go("give"); onHeard: window.news = ""; onReceipts: (grant, name) => { window.place = "receipts"; window.grant = grant; window.grantName = name } } }
     Component { id: runningPage; RunningPage { narrow: window.narrow } }
     Component { id: receiptsPage; ReceiptsPage { narrow: window.narrow; grant: window.grant; grantName: window.grantName } }
-    Component { id: settingsPage; SettingsPage { narrow: window.narrow } }
+    Component { id: settingsPage; SettingsPage { narrow: window.narrow; section: window.section; onGuide: { Choices.guide.step = 0; Choices.guide.done = false } onTips: { Choices.tipsAgain(); window.go("access") } onReceipts: window.go("receipts") } }
     Component { id: stoppedPage; StoppedPage { narrow: window.narrow; onEndedOnes: window.go("run") } }
-    Component { id: emptyPage; EmptyPage { narrow: window.narrow } }
+    Component { id: emptyPage; EmptyPage { narrow: window.narrow; onGive: window.go("give"); onGuide: { Choices.guide.step = 0; Choices.guide.done = false } } }
 
-    Shortcut { sequences: ["Ctrl+1"]; onActivated: window.go("access") }
-    Shortcut { sequences: ["Ctrl+2"]; onActivated: window.go("run") }
-    Shortcut { sequences: ["Ctrl+3"]; onActivated: window.go("receipts") }
-    Shortcut { sequences: ["Ctrl+4"]; onActivated: window.go("settings") }
-    Shortcut { sequences: [StandardKey.Quit]; onActivated: window.close() }
+    Component { id: givePage; GivePage { narrow: window.narrow; onGone: window.go("access") } }
+    TipLayer { anchors.fill: parent; app: window; z: 5 }
+
+    Instantiator {
+        model: Choices.actions
+        Shortcut { required property var modelData; sequence: Choices.keysOf(modelData.name); enabled: !Choices.listening && sequence !== ""; onActivated: window.act(modelData.name) }
+    }
 
     // The edges, for resizing.
     Repeater {

@@ -1,4 +1,5 @@
 #include "owner.h"
+#include "folder.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -9,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QUrl>
 #include <algorithm>
 #include <fcntl.h>
@@ -113,6 +115,19 @@ Owner::Owner(Places places,QObject *parent):QObject(parent),m_places(std::move(p
   // Nothing runs with more rights here. The system's own prompt only proves who is sitting at the computer.
   ask->start("/usr/bin/pkexec",{"/usr/bin/true"});
  };
+ accepted=[](const QString &file,const QString &path){
+  // The program that will read the list has the last word on whether it is a good one.
+  QString reader=QDir::homePath()+"/.local/bin/gc-commander";
+  if(file=="run-policy.json"){
+   const QDir programs(QDir::homePath()+"/.local/share/gc-commander");
+   reader.clear();
+   for(const auto &d:programs.entryList({"run-*"},QDir::Dirs|QDir::NoSymLinks,QDir::Time))if(QFileInfo(programs.filePath(d+"/gc-run")).isExecutable()){reader=programs.filePath(d+"/gc-run");break;}
+  }
+  if(reader.isEmpty()||!QFileInfo(reader).isExecutable())return false;
+  QProcess check;check.start(reader,{"check-policy",path});
+  return check.waitForFinished(5000)&&check.exitStatus()==QProcess::NormalExit&&check.exitCode()==0;
+ };
+ programsHere=[]{return QFileInfo(QDir::homePath()+"/.local/bin/gc-commander").isExecutable();};
  connect(&m_timer,&QTimer::timeout,this,[this]{refresh();if(++m_turn%3==0)askLink();});
 }
 void Owner::watch(){askLink();m_timer.start(2000);}
@@ -216,7 +231,7 @@ void Owner::readPolicies(){
    list.insert(note=="Asks you twice"?0:list.size(),QVariantMap{{"key",s.file+'|'+id},{"id",id},{"who",s.who},{"group",group},{"title",title},{"place",place},{"warn",warn},{"note",note},
     {"until",ends.isValid()?(group=="ended"?"ended ":"until ")+en.toString(local.date(),"MMMM d"):QString("ended")},
     {"untilLong",ends.isValid()?en.toString(local.date(),"MMMM d")+", "+en.toString(local.time(),"h:mm AP"):QString("It has no valid end date")},
-    {"can",can},{"undo",undo},{"phones",group=="phone"?phones:QStringList()},{"used",used},{"details",details},{"receipts",s.receipts}});
+    {"soon",group!="ended"&&ends<=now().addDays(3)},{"can",can},{"undo",undo},{"phones",group=="phone"?phones:QStringList()},{"used",used},{"details",details},{"receipts",s.receipts}});
   }
  }
  for(const auto &g:order)m_permissions+=groups[g];
@@ -391,6 +406,24 @@ bool Owner::takeOut(const QByteArray &text,const QString &id,QByteArray *result)
  if(object(out)!=wanted)return false;
  *result=out;return true;
 }
+bool Owner::putIn(const QByteArray &text,const QByteArray &grant,QByteArray *result){
+ QJsonObject wanted=object(text);const QJsonObject one=object(grant);
+ QJsonArray grants=wanted["grants"].toArray();
+ const QString id=one["id"].toString();
+ if(id.isEmpty())return false;
+ for(const auto &g:std::as_const(grants))if(g.toObject()["id"].toString()==id)return false;
+ const Span list=member(text,"grants");
+ if(!list.found()||text[list.from]!='[')return false;
+ qsizetype last=-1;
+ for(auto i=blank(text,list.from+1);i<list.to&&text[i]!=']';){last=past(text,i);i=blank(text,last);if(text[i]==',')i=blank(text,i+1);}
+ QByteArray out=text;
+ if(last<0)out.replace(list.from,list.to-list.from,"[\n    "+grant+"\n  ]");
+ else out.insert(last,",\n    "+grant);
+ grants<<one;wanted["grants"]=grants;
+ // Exactly the old list and this one permission, and nothing else.
+ if(object(out)!=wanted)return false;
+ *result=out;return true;
+}
 bool Owner::setDisabled(const QByteArray &text,bool disabled,QByteArray *result){
  QJsonObject wanted=object(text);
  if(wanted.isEmpty())return false;
@@ -463,6 +496,148 @@ void Owner::turnOnAgain(){
   say(left.isEmpty()?QString():"Access through "+left.join(" and ")+" could not be turned on.");
   refresh();
  });
+}
+
+namespace {
+QString listFor(const QString &what){return what=="read"?"mesh-policy.json":what=="change"||what=="look"?"change-policy.json":what=="run"?"run-policy.json":QString();}
+// How Commander's programs and phones name the place.
+QString placeOf(const QString &path){const QString home=QDir::homePath()+'/';return visible((path.startsWith(home)?path.mid(home.size()):path.mid(1)).split('/',Qt::SkipEmptyParts).join(" / "));}
+QByteArray quoted(const QString &text){const auto a=QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact);return a.mid(1,a.size()-2);}
+}
+QStringList Owner::lookPrograms() const{
+ static const QStringList all{"git","rg","grep","find","ls","cat","head","tail","wc","sort","uniq","cut","diff","jq","sed","tree","stat","file","du","sha256sum","shellcheck","python3"};
+ QStringList here;for(const auto &p:all)if(QFileInfo("/usr/bin/"+p).isExecutable())here<<p;
+ return here;
+}
+QVariantMap Owner::setup() const{
+ QSet<QString> phones;QString merge="none";
+ for(const auto &s:sources()){
+  QByteArray t;if(!readOwn(m_places.config+'/'+s.file,mostPolicy,&t))continue;
+  const auto p=object(t);
+  for(const auto &a:p["approvers"].toArray())phones<<visible(a.toObject()["name"].toString());
+  if(s.kind==Kind::Merges&&!p["grants"].toArray().isEmpty())merge=QFileInfo(p["token_file"].toString()).isFile()?"ready":"missing";
+ }
+ QStringList names=phones.values();names.sort();
+ return {{"programs",programsHere()},{"phones",names},{"link",m_link},{"merge",merge},{"mergeTool",!QStandardPaths::findExecutable("gc-merge-key",{QDir::homePath()+"/.local/bin"}).isEmpty()}};
+}
+QVariantMap Owner::canGive(const QString &what) const{
+ const auto no=[](const QString &why){return QVariantMap{{"good",false},{"why",why},{"phones",QStringList()}};};
+ const QString file=listFor(what),path=m_places.config+'/'+file;
+ if(file.isEmpty())return no("That can’t be given.");
+ if(!QFileInfo::exists(path)&&!QFileInfo(path).isSymLink())return no("This computer is not set up for that yet.");
+ QByteArray text;
+ const QJsonObject policy=readOwn(path,mostPolicy,&text)?object(text):QJsonObject();
+ if(policy["schema"].toInt()!=1)return no("Commander can’t trust "+file+", so nothing can be added to it.");
+ if(policy["disabled"].toBool())return no("Access is stopped. Turn it on again first.");
+ if(policy["grants"].toArray().size()>=64)return no("The list is full. End a permission first.");
+ QStringList phones;for(const auto &a:policy["approvers"].toArray())phones<<visible(a.toObject()["name"].toString());
+ phones.sort();
+ if(what=="run"&&phones.isEmpty())return no("No phone can decide about commands yet.");
+ return {{"good",true},{"why",QString()},{"phones",phones}};
+}
+QVariantMap Owner::lookInto(const QUrl &url) const{
+ const Folder f=lookAtFolder(url.toLocalFile(),{m_places.config,m_places.state,QDir::homePath()+"/.local/share/gc-commander"});
+ QString text=f.why;
+ if(f.good){
+  text=f.more?QString("More than %1 files.").arg(QLocale(QLocale::English).toString(f.files)):f.files==1?QString("One file."):QLocale(QLocale::English).toString(f.files)+" files.";
+  if(f.hidden)text+=f.hidden==1?QString(" Commander hides one more, because it looks like a secret."):QString(" Commander hides %1 more, because they look like secrets.").arg(f.hidden);
+ }
+ const QString place=f.good?placeOf(f.path):QString();
+ return {{"good",f.good},{"text",text},{"place",place},{"name",place.section(" / ",-1)},{"hidden",f.hidden},{"url",f.good?QUrl::fromLocalFile(f.path):QUrl()}};
+}
+QString Owner::endOf(int days,bool withTime) const{
+ const auto at=now().addDays(days).toLocalTime();const QLocale en(QLocale::English,QLocale::UnitedStates);
+ return en.toString(at.date(),"MMMM d")+(withTime?", "+en.toString(at.time(),"h:mm AP"):QString());
+}
+QString Owner::freeId(const QString &path) const{
+ QString name=path.section('/',-1).toLower().normalized(QString::NormalizationForm_D);
+ name.replace(QRegularExpression("[^a-z0-9]+"),"-");name=name.left(26);
+ while(name.startsWith('-'))name.remove(0,1);
+ while(name.endsWith('-'))name.chop(1);
+ if(name.isEmpty())name="folder";
+ // Receipts know a permission by this name, so an earlier one never comes back with another meaning.
+ QSet<QString> used;
+ for(const auto &s:sources()){QByteArray t;if(readOwn(m_places.config+'/'+s.file,mostPolicy,&t))for(const auto &g:object(t)["grants"].toArray())used<<g.toObject()["id"].toString();}
+ for(const auto &l:std::as_const(m_logs))for(const auto &r:l.lines)used<<r["grant"].toString();
+ for(const auto &r:std::as_const(m_records))used<<r["grant"].toString();
+ QString id=name;for(int n=2;used.contains(id);++n)id=name+'-'+QString::number(n);
+ return id;
+}
+QByteArray Owner::draft(const QString &what,const QString &path,const QString &who,int days,const QString &id) const{
+ if(!QList<int>{1,7,30,90}.contains(days))return {};
+ const QByteArray ends="\"expires_at\": "+quoted(now().addDays(days).toUTC().toString("yyyy-MM-dd'T'HH:mm:ss'Z'"))+"}";
+ const QByteArray start="{\"id\": "+quoted(id)+", ";
+ if(what=="run"){
+  const QString place=placeOf(path);
+  // The phone shows this line, so it has to fit.
+  return start+"\"folder\": "+quoted(path)+", \"place\": "+quoted(place.size()>64?"… / "+place.section(" / ",-1).right(58):place)+", \"anything\": true, "+ends;
+ }
+ const QByteArray root=start+"\"root\": "+quoted(path)+", \"capabilities\": ";
+ if(what=="read")return root+"[\"list\", \"read\", \"search\"], "+ends;
+ if(what=="look"){
+  QByteArray programs;for(const auto &p:lookPrograms())programs+=(programs.isEmpty()?"":", ")+quoted("/usr/bin/"+p);
+  return programs.isEmpty()?QByteArray():root+"[\"list\", \"read\", \"search\", \"run\"], \"programs\": ["+programs+"], "+ends;
+ }
+ if(what=="change"&&who=="phone")return root+"[\"list\", \"read\", \"search\", \"write\"], "+ends;
+ if(what=="change"&&who=="nobody")return root+"[\"list\", \"read\", \"search\", \"write\"], \"changes\": \"apply\", "+ends;
+ return {};
+}
+void Owner::give(const QString &what,const QUrl &url,const QString &who,int days){
+ if(m_busy)return;
+ const QString file=listFor(what);
+ const auto check=[this,what,url,who](QString *path){
+  const auto can=canGive(what);
+  if(!can["good"].toBool())return can["why"].toString();
+  // Without a phone, each change would wait for somebody who cannot answer.
+  if(what=="change"&&who=="phone"&&can["phones"].toStringList().isEmpty())return QString("No phone can decide about changes yet.");
+  const auto folder=lookInto(url);
+  if(!folder["good"].toBool())return folder["text"].toString();
+  *path=folder["url"].toUrl().toLocalFile();return QString();
+ };
+ QString path;
+ const QString why=check(&path);
+ if(!why.isEmpty()){say(why);return;}
+ if(draft(what,path,who,days,"a").isEmpty()){say("That can’t be given.");return;}
+ setBusy(true);
+ authorize([this,what,who,days,file,path,check](bool yes){
+  setBusy(false);
+  if(!yes){say("Nothing was allowed, because your password was not confirmed.");return;}
+  // Time has passed. Everything is looked at once more, and the folder must still be the same one.
+  QString again;
+  const QString changed=check(&again);
+  if(!changed.isEmpty()||again!=path){say("Nothing was allowed, because the folder or the list changed meanwhile. Try again.");return;}
+  const QString id=freeId(path);
+  const QByteArray grant=draft(what,path,who,days,id);
+  const bool done=change(file,[&](const QByteArray &t,QByteArray *o){
+   if(!putIn(t,grant,o)||o->size()>mostPolicy)return false;
+   QTemporaryFile trial(m_places.config+"/.trial-XXXXXX.json");
+   return trial.open()&&trial.setPermissions(ownerOnly)&&trial.write(*o)==o->size()&&trial.flush()&&accepted(file,trial.fileName());
+  });
+  say(done?QString():QString("Nothing was allowed. Commander’s own program did not accept the new list, or the list changed meanwhile."));
+  refresh();
+  if(done)emit given(file+'|'+id);
+ });
+}
+
+QString Owner::withoutPrivate(const QString &given) const{
+ QString text=given;
+ const QString home=QDir::homePath();
+ text.replace(home,"~");
+ const QString account=home.section('/',-1);
+ if(account.size()>2)text.replace(QRegularExpression("(?<![A-Za-z0-9])"+QRegularExpression::escape(account)+"(?![A-Za-z0-9])"),"[account]");
+ text.replace(QRegularExpression("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),"[email address]");
+ text.replace(QRegularExpression("(?<![0-9.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?![0-9.])"),"[network address]");
+ // Long mixed words are more often a key than a name.
+ text.replace(QRegularExpression("(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}"),"[hidden]");
+ return text;
+}
+bool Owner::saveReport(const QUrl &folder,const QString &text){
+ const QString to=folder.toLocalFile(),name="Commander report "+now().toLocalTime().toString("yyyy-MM-dd HH-mm-ss")+".txt";
+ const QByteArray bytes=text.toUtf8();
+ QFile out(to+'/'+name);
+ const bool good=!to.isEmpty()&&!bytes.isEmpty()&&bytes.size()<=64*1024&&out.open(QIODevice::WriteOnly|QIODevice::NewOnly)&&out.setPermissions(ownerOnly)&&out.write(bytes)==bytes.size()&&out.flush();
+ say(good?"Saved as “"+name+"”. Nothing was sent.":QString("The report could not be saved there."));
+ return good;
 }
 
 void Owner::askLink(){
