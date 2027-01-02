@@ -61,6 +61,8 @@ jobs:
           cmp desktop/com.goreecloud.commander.svg "$share/icons/hicolor/scalable/apps/com.goreecloud.commander.svg"
           desktop-file-validate "$share/applications/com.goreecloud.commander.desktop"
           test "$(sed -n 's/^Name=//p' "$share/applications/com.goreecloud.commander.desktop")" = Commander
+          # The installed program names no folder for Qt on purpose, so say here where it is.
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/Qt/6.12.0/gcc_64/lib"
           for switch in --self-test --access-preview-test --proposal-preview-test --icon-test; do
             code=0; "$RUNNER_TEMP/installed/bin/commander" "$switch" || code=$?
             test "$code" = 64
