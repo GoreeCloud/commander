@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Commander
+GenericName=Device Inventory
+Comment=Look at device records that you import yourself
+Exec=commander
+Icon=com.goreecloud.commander
+Terminal=false
+Categories=Utility;
+Keywords=devices;computers;inventory;
+StartupWMClass=com.goreecloud.commander
